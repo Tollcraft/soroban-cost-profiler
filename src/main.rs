@@ -642,7 +642,7 @@ fn run_target(
     // The one failure here is "this engine was built without the config the run needs", which is
     // ours and not the user's, so it is the only `Internal` in this function.
     store
-        .set_fuel(u64::MAX)
+        .set_fuel(1_000_000_000)
         .map_err(|error| Failure::Internal(format!("failed to enable fuel metering: {error}")))?;
 
     // A module that needs imports this tool does not link is bad *input*, not a broken profiler:

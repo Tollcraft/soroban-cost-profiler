@@ -4,7 +4,7 @@ use soroban_env_host::{Host, budget::AsBudget};
 // prints a second copy of the sentence `main` already prints, with a module path in front of it;
 // the three sites that logged here are `debug!` now, so the breadcrumb survives for `-vv` while
 // the user-facing text stays single-sourced in the CLI.
-use tracing::{debug, info, trace};
+use tracing::{debug, error, info, trace};
 
 /// Collects costed execution events while a WASM contract runs under `wasmi`.
 ///
@@ -34,10 +34,9 @@ pub struct ExecutionTracer {
     // Cost carried forward from steps that have not crossed the sample threshold yet.
     current_step_cost: u64,
     current_mem_cost: u64,
-    // Budget counters captured at the matching `record_host_call`, so the host return
-    // can report the host function's own cost rather than the cumulative total.
-    host_snapshot_cpu: u64,
-    host_snapshot_mem: u64,
+    // Budget snapshots captured at matching `record_host_call`s, so nested host calls
+    // cannot overwrite an outer snapshot.
+    host_snapshots: Vec<(u64, u64)>,
 }
 
 impl ExecutionTracer {
@@ -154,8 +153,10 @@ impl ExecutionTracer {
     pub fn record_host_call(&mut self, pc: usize, host: &Host) {
         debug!("Host Call at PC: {}", pc);
         let budget = host.as_budget();
-        self.host_snapshot_cpu = budget.get_cpu_insns_consumed().unwrap_or(0);
-        self.host_snapshot_mem = budget.get_mem_bytes_consumed().unwrap_or(0);
+        self.host_snapshots.push((
+            budget.get_cpu_insns_consumed().unwrap_or(0),
+            budget.get_mem_bytes_consumed().unwrap_or(0),
+        ));
 
         self.events.push(TraceEvent {
             pc,
@@ -179,8 +180,9 @@ impl ExecutionTracer {
         let current_cpu = budget.get_cpu_insns_consumed().unwrap_or(0);
         let current_mem = budget.get_mem_bytes_consumed().unwrap_or(0);
 
-        let diff_cpu = current_cpu.saturating_sub(self.host_snapshot_cpu);
-        let diff_mem = current_mem.saturating_sub(self.host_snapshot_mem);
+        let (snapshot_cpu, snapshot_mem) = self.host_snapshots.pop().unwrap_or((0, 0));
+        let diff_cpu = current_cpu.saturating_sub(snapshot_cpu);
+        let diff_mem = current_mem.saturating_sub(snapshot_mem);
 
         self.events.push(TraceEvent {
             pc,
@@ -219,6 +221,15 @@ impl ExecutionTracer {
 /// surface a confusing parse failure on whatever file the user pointed us at.
 pub fn load_wasm_file(path: &str) -> std::io::Result<Vec<u8>> {
     info!("Loading WASM file from {}", path);
+    const MAX_WASM_BYTES: u64 = 10 * 1024 * 1024;
+    let metadata = std::fs::metadata(path)?;
+    if metadata.len() > MAX_WASM_BYTES {
+        error!("WASM file too large: {} bytes", metadata.len());
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "WASM file exceeds 10 MiB limit",
+        ));
+    }
     let bytes = std::fs::read(path)?;
     if bytes.len() < 4 || &bytes[0..4] != b"\0asm" {
         debug!("Invalid WASM signature for file: {}", path);
