@@ -174,7 +174,7 @@ fn run_target(
     };
     let mut store = wasmi::Store::new(&engine, state);
     store
-        .set_fuel(u64::MAX)
+        .set_fuel(1_000_000_000)
         .map_err(|error| format!("failed to enable fuel metering: {error}"))?;
 
     let instance = instantiate_module(&engine, &mut store, &module)
@@ -236,6 +236,13 @@ fn profile(cli: &Cli) -> Result<(), String> {
     // 3. Aggregate events into call tree
     let mut aggregator = initialize_aggregator();
     let call_tree = aggregator.aggregate(run.events, &mapper);
+
+    if cli.output.exists() {
+        return Err(format!(
+            "output file already exists: {}",
+            cli.output.display()
+        ));
+    }
 
     // 4. Format and output
     let output = OutputFormatter::to_collapsed_stack(&call_tree, &cli.metric);
