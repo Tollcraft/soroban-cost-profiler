@@ -27,6 +27,17 @@ Testing tools can tell you that `my_expensive_function()` consumed 8,000,000 CPU
 * **Source Mapping:** Parses DWARF debug information embedded in the compiled Soroban WASM binary to map WASM instruction offsets back to human-readable Rust source code.
 * **Format Compatibility:** Generates output in standard profiling formats (e.g., collapsed stack format) for consumption by tools like Speedscope.
 
+## Limitations and accuracy
+
+- `wasmi` 2.0 exposes no program counter or per-instruction hook, so WASM frames are
+  reported as `wasm[0]` and WASM CPU cost is one synthetic unit per boundary. Treat
+  host-budget deltas as the authoritative cost.
+- The host is a mock Soroban environment (`Host::default()`); host cost deltas may
+  differ from a real ledger. Use `--state` for ledger reads.
+- Untrusted modules are sandboxed with fuel metering, stack limits, and no start
+  function, but the profiler still executes module code; run untrusted inputs in an
+  isolated environment.
+
 ## How it Fits into Tollcraft
 
 1.  **Linter (`soroban-cost-linter`):** Runs at compile-time (or via `cargo check`). Catches obvious, static structural flaws.
