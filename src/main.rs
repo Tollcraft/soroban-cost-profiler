@@ -384,7 +384,15 @@ impl Destination {
                     .write_all(artifact.as_bytes())
                     .and_then(|()| stdout.flush())
             }
-            Destination::File(path) => std::fs::write(path, artifact),
+            Destination::File(path) => {
+                if path.is_file() {
+                    return Err(Failure::Input(format!(
+                        "output file already exists: {}",
+                        path.display()
+                    )));
+                }
+                std::fs::write(path, artifact)
+            }
         };
         result.map_err(|error| {
             let message = format!("failed to write {label} to {}: {error}", self.describe());

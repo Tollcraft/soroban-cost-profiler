@@ -518,6 +518,7 @@ fn verbose_prints_the_stages_on_stderr_and_leaves_stdout_exactly_as_it_was() {
         stderr(&plain)
     );
 
+    let _ = std::fs::remove_file(&output);
     let verbose = profiler(&[base.as_slice(), &["-v"]].concat());
     code(&verbose, 0);
     let transcript = stderr(&verbose);
@@ -538,6 +539,7 @@ fn verbose_prints_the_stages_on_stderr_and_leaves_stdout_exactly_as_it_was() {
 
     // Deeper notches reach the engine's own breadcrumbs: every boundary the call hook reports,
     // then the single costed step recorded at each one.
+    let _ = std::fs::remove_file(&output);
     let boundaries = profiler(&[base.as_slice(), &["-vv"]].concat());
     code(&boundaries, 0);
     assert!(
@@ -546,6 +548,7 @@ fn verbose_prints_the_stages_on_stderr_and_leaves_stdout_exactly_as_it_was() {
         stderr(&boundaries)
     );
 
+    let _ = std::fs::remove_file(&output);
     let steps = profiler(&[base.as_slice(), &["-vvv"]].concat());
     code(&steps, 0);
     assert!(
