@@ -1,4 +1,4 @@
-use crate::models::{CallStackNode, Metric};
+use crate::models::{CallStackNode, EventType, Metric, TraceEvent};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -21,12 +21,58 @@ pub enum DeltaScale {
     Neutral,
 }
 
+/// One function's exclusive cost in two runs, as whoever asked for a comparison reads it (#190).
+///
+/// Per *function* and not per stack, because the question is "did my change make this cheaper",
+/// which a stack-level diff answers only if the reader sums the lines themselves. The two raw
+/// counts travel with it rather than just the difference: `+51489` on its own cannot say whether
+/// that is noise on a 50-million-instruction function or the whole of a small one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionDelta {
+    /// The frame name as both artifacts spell it.
+    pub name: String,
+    /// Its exclusive cost in the baseline, `0` when the function is new since then.
+    pub baseline: u64,
+    /// Its exclusive cost in the current run, `0` when it no longer appears.
+    pub current: u64,
+}
+
+impl FunctionDelta {
+    /// Signed change, `current - baseline`, so a negative number is the improvement the user hopes
+    /// for. Widened to `i128` because the difference of two `u64` costs is not representable as an
+    /// `i64` — saturating would hide a change that large rather than report it.
+    pub fn delta(&self) -> i128 {
+        self.current as i128 - self.baseline as i128
+    }
+
+    /// Which side of the red/blue split this function falls on, sharing [`DeltaScale`]'s rule with
+    /// the differential artifact.
+    pub fn scale(&self) -> DeltaScale {
+        OutputFormatter::delta_scale(self.baseline, self.current)
+    }
+}
+
 /// The metric's name as it appears in the summary header and in `--metric`.
 fn metric_name(metric: &Metric) -> &'static str {
     match metric {
         Metric::Cpu => "cpu",
         Metric::Memory => "memory",
         Metric::Hostcalls => "hostcalls",
+    }
+}
+
+/// The boundary kind as `--format raw` spells it.
+///
+/// Lowercase snake_case, the way `metric_name` spells its metric: the raw stream is a document a
+/// script reads, so its vocabulary has to match the flag vocabulary rather than `EventType`'s
+/// `Debug`, which would print `HostCall` and change if a variant is renamed.
+fn event_kind(kind: &EventType) -> &'static str {
+    match kind {
+        EventType::Call => "call",
+        EventType::Return => "return",
+        EventType::Step => "step",
+        EventType::HostCall => "host_call",
+        EventType::HostReturn => "host_return",
     }
 }
 
@@ -169,6 +215,96 @@ impl OutputFormatter {
         current_path.truncate(original_len);
     }
 
+    /// [`to_collapsed_stack`]'s tree as structured data, for a program that has to walk it (#215).
+    ///
+    /// Two things the folded format structurally cannot carry, and one of them is the reason this
+    /// format exists at all: a `.folded` file records no metric, so two of them handed to `compare`
+    /// can disagree on `--metric` and nothing detects it. Here the metric is a field, and every node
+    /// carries all three cost columns as `exclusive`/`inclusive` objects rather than the one number
+    /// folded selects — so a JSON artifact names what its numbers are denominated in, and a reader
+    /// who switches metrics sees the switch in the document instead of in a command line history.
+    ///
+    /// [`to_collapsed_stack`]: OutputFormatter::to_collapsed_stack
+    pub fn to_json_tree(root: &CallStackNode, metric: &Metric) -> String {
+        let tree = serde_json::json!({
+            "metric": metric_name(metric),
+            "root": Self::json_node(root),
+        });
+        let mut output =
+            serde_json::to_string_pretty(&tree).expect("a call tree is always serializable");
+        output.push('\n');
+        output
+    }
+
+    /// One node, recursively. `children` is an array sorted by its map key.
+    ///
+    /// Sorted because `CallStackNode::children` is a `HashMap` and its iteration order is not stable
+    /// across runs: two profiles of the same contract would then produce byte-different JSON, which
+    /// defeats the point of a format meant for a program to read — including a CI job that diffs the
+    /// artifact. The folded writer does not need this because its stacks are distinguished by their
+    /// whole paths, not by sibling order.
+    fn json_node(node: &CallStackNode) -> serde_json::Value {
+        let mut children: Vec<&CallStackNode> = node.children.values().collect();
+        children.sort_by(|a, b| a.frame.function_name.cmp(&b.frame.function_name));
+
+        serde_json::json!({
+            "function": node.frame.function_name,
+            "file": node.frame.file_path,
+            "line": node.frame.line_number,
+            "exclusive": {
+                "cpu": node.exclusive_cpu,
+                "memory": node.exclusive_mem,
+                "hostcalls": node.exclusive_hostcalls,
+            },
+            "inclusive": {
+                "cpu": node.inclusive_cpu,
+                "memory": node.inclusive_mem,
+                "hostcalls": node.inclusive_hostcalls,
+            },
+            "children": children
+                .iter()
+                .copied()
+                .map(Self::json_node)
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    /// The trace as the engine emitted it: one line per recorded event, before any naming or
+    /// tree-building touched it (#215).
+    ///
+    /// The other two formats answer "where did my contract's cost go"; this answers "what did the
+    /// engine actually report", which is why it is the format to reach for when a profile looks wrong
+    /// — it shows the zero-cost, `pc = 0` events that aggregation folds into one `wasm[0]` frame, and
+    /// it is the only one of the three whose output would change if the engine ever reported more than
+    /// call boundaries (`wasmi` 2.0 has no instruction hook, so today every line is one boundary or one
+    /// sampled step, host or wasm). It takes no metric for the same reason it takes no summary: nothing
+    /// has been selected out of the stream yet, so a line carries its own `cpu` and `mem` deltas beside
+    /// the kind that produced them.
+    ///
+    /// Events and not boundaries, because the two are not the same count: `record_call` and
+    /// `record_return` emit unconditionally while steps pass the `--sample-rate` throttle, so this
+    /// repository's fixture writes two lines at the default rate and four at `--sample-rate 1` for the
+    /// same two call boundaries.
+    ///
+    /// Text and not JSON on purpose: the stream can be as long as the traced run, and this loop must
+    /// not allocate per event (`AGENTS.md` rule 5). One `writeln!` into a pre-sized `String` allocates
+    /// nothing per line, where a serialized value per line would; a reader who wants the stream as
+    /// structured data has the tree.
+    pub fn to_raw_events(events: &[TraceEvent]) -> String {
+        let mut output = String::with_capacity(events.len() * 32 + 1);
+        for event in events {
+            let _ = writeln!(
+                output,
+                "{} pc={} cpu={} mem={}",
+                event_kind(&event.event_type),
+                event.pc,
+                event.cpu_cost,
+                event.mem_cost,
+            );
+        }
+        output
+    }
+
     /// Read a folded-stack artifact (`<stack> <count>` per line) into stack -> cost.
     ///
     /// [`to_collapsed_stack`](Self::to_collapsed_stack) writes this format, but the input
@@ -246,6 +382,172 @@ impl OutputFormatter {
         } else {
             DeltaScale::Neutral
         }
+    }
+
+    /// Sum a parsed artifact's costs onto the function each stack *ends* in.
+    ///
+    /// The last frame of a folded path is the frame that was executing when the cost landed, and
+    /// that is exactly what [`to_collapsed_stack`](Self::to_collapsed_stack) writes as the node's
+    /// own count — so pooling by leaf rebuilds exclusive cost from the file alone, without the
+    /// tree. Inclusive cost would make the comparison useless: the entry function is the parent of
+    /// every change in it, so it would top the list whatever the user optimized.
+    fn exclusive_by_function(stacks: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+        let mut by_function = BTreeMap::new();
+        for (path, cost) in stacks {
+            // `rsplit` always yields at least one piece, so an empty path pools under "" rather
+            // than vanishing — `parse_folded` accepted it, and a cost with no name is a fact the
+            // reader should see, not one to drop.
+            let function = path.rsplit(';').next().unwrap_or(path);
+            let total = by_function.entry(function.to_string()).or_insert(0u64);
+            *total = total.saturating_add(*cost);
+        }
+        by_function
+    }
+
+    /// How each function's cost moved between two `.folded` artifacts, biggest move first (#190).
+    ///
+    /// Both sides are parsed with [`parse_folded`], so the input is the tool's own output format
+    /// and a malformed file is reported with its line number rather than compared wrongly. A
+    /// function on only one side is kept with `0` on the missing side — the same rule
+    /// [`to_differential_folded`] applies — because "this function disappeared" is one of the
+    /// answers an optimization report exists to give.
+    ///
+    /// Ranking is by the *size* of the change, not its direction: the two things worth reading
+    /// first are a large regression and a large win, and sorting by signed delta would bury the
+    /// regression list under the improvements. Ties break on the name, so two runs over the same
+    /// pair of files print the same table.
+    pub fn function_deltas(baseline: &str, current: &str) -> Result<Vec<FunctionDelta>, String> {
+        // Which side broke is part of the error. `parse_folded` counts lines from the start of the
+        // string it is handed, so a bare "line 3" from a two-file comparison names a line in an
+        // unknown file, and the reader cannot even open the right one to fix it.
+        let baseline =
+            Self::parse_folded(baseline).map_err(|error| format!("baseline: {error}"))?;
+        let current = Self::parse_folded(current).map_err(|error| format!("current: {error}"))?;
+        let baseline = Self::exclusive_by_function(&baseline);
+        let current = Self::exclusive_by_function(&current);
+
+        let names: BTreeSet<&str> = baseline
+            .keys()
+            .map(String::as_str)
+            .chain(current.keys().map(String::as_str))
+            .collect();
+
+        let mut deltas: Vec<FunctionDelta> = names
+            .into_iter()
+            .map(|name| FunctionDelta {
+                name: name.to_string(),
+                baseline: baseline.get(name).copied().unwrap_or(0),
+                current: current.get(name).copied().unwrap_or(0),
+            })
+            .collect();
+
+        deltas.sort_by(|a, b| {
+            b.delta()
+                .abs()
+                .cmp(&a.delta().abs())
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(deltas)
+    }
+
+    /// [`function_deltas`] as the table the terminal shows: one row per function whose cost moved.
+    ///
+    /// Both counts and the delta are printed rather than the delta alone, because a delta is only
+    /// readable against the numbers that made it. Functions that did not move are left out — a
+    /// comparison the user asked for because something changed should not spend its first screenful
+    /// confirming that most things did not — but how many were left out is said, so an empty table
+    /// cannot be mistaken for a broken one. `color` stays a parameter rather than a stream probe,
+    /// exactly as in [`to_top_summary`](Self::to_top_summary): a redirected report is plain text and
+    /// this function remains testable.
+    ///
+    /// [`function_deltas`]: OutputFormatter::function_deltas
+    pub fn to_compare_report(deltas: &[FunctionDelta], color: bool) -> String {
+        let paint = |code: &str, text: String| {
+            if color {
+                format!("\x1b[{code}m{text}\x1b[0m")
+            } else {
+                text
+            }
+        };
+
+        let changed: Vec<&FunctionDelta> =
+            deltas.iter().filter(|delta| delta.delta() != 0).collect();
+        let total = FunctionDelta {
+            name: String::from("total"),
+            baseline: deltas.iter().map(|delta| delta.baseline).sum(),
+            current: deltas.iter().map(|delta| delta.current).sum(),
+        };
+
+        let name_width = changed
+            .iter()
+            .map(|delta| delta.name.chars().count())
+            .chain([total.name.chars().count()])
+            .max()
+            .unwrap_or(0);
+        let cost_width = deltas
+            .iter()
+            .flat_map(|delta| [delta.baseline, delta.current])
+            .map(|cost| cost.to_string().len())
+            .max()
+            .unwrap_or(0);
+        // Each delta is rendered as text first, because "right-align and always show the sign" has
+        // no single format spec: in `+>width$` the `+` is read as the *fill* character, not the sign.
+        let signed = |delta: &FunctionDelta| format!("{:+}", delta.delta());
+        let delta_width = deltas
+            .iter()
+            .map(|delta| signed(delta).chars().count())
+            .max()
+            .unwrap_or(0);
+
+        let mut output = String::new();
+        let _ = writeln!(
+            output,
+            "{}",
+            paint(
+                "1",
+                String::from("Cost comparison, baseline → current (exclusive cost per function):")
+            )
+        );
+        for delta in &changed {
+            let code = match delta.scale() {
+                DeltaScale::Regression => "31",
+                DeltaScale::Improvement => "32",
+                // Unreachable: `changed` holds only rows whose two counts differ.
+                DeltaScale::Neutral => "",
+            };
+            let _ = writeln!(
+                output,
+                " {:<name_width$}  {:>cost_width$}  {:>cost_width$}  {:>delta_width$}",
+                delta.name,
+                delta.baseline,
+                delta.current,
+                paint(code, signed(delta)),
+            );
+        }
+        let _ = writeln!(
+            output,
+            " {:<name_width$}  {:>cost_width$}  {:>cost_width$}  {:>delta_width$}",
+            total.name,
+            total.baseline,
+            total.current,
+            signed(&total),
+        );
+
+        let unchanged = deltas.len() - changed.len();
+        if changed.is_empty() {
+            let _ = write!(
+                output,
+                "no function's cost changed between the two profiles ({unchanged} compared)"
+            );
+        } else {
+            let _ = write!(
+                output,
+                "{} of {} functions changed cost, {unchanged} unchanged",
+                changed.len(),
+                deltas.len()
+            );
+        }
+        output
     }
 }
 
@@ -576,5 +878,363 @@ mod tests {
             DeltaScale::Regression,
             "a 500-unit cost increase should read red"
         );
+    }
+
+    /// #190's comparison is only as honest as its pooling rule, so it is pinned on the file format
+    /// rather than on a tree: the last frame of a stack is the function that was running, and every
+    /// stack that ends in the same name adds to the same row.
+    #[test]
+    fn function_deltas_pool_each_stack_onto_the_function_that_ran() {
+        let baseline = "caller_of_heavy 900\ncaller_of_heavy;memory_heavy_loop 100\n";
+        let current = "caller_of_heavy 400\ncaller_of_heavy;memory_heavy_loop 350\n";
+
+        let deltas = OutputFormatter::function_deltas(baseline, current).unwrap();
+        let by_name: BTreeMap<&str, i128> = deltas
+            .iter()
+            .map(|delta| (delta.name.as_str(), delta.delta()))
+            .collect();
+
+        assert_eq!(
+            by_name.get("caller_of_heavy"),
+            Some(&-500),
+            "the outer frame's own count moved from 900 to 400: {deltas:?}"
+        );
+        assert_eq!(
+            by_name.get("memory_heavy_loop"),
+            Some(&250),
+            "the inner frame is charged its own 100 → 350, not the path above it"
+        );
+    }
+
+    #[test]
+    fn a_function_on_one_side_only_compares_against_zero() {
+        // The rule `to_differential_folded` already uses, so a function that appeared or vanished is
+        // a row in the report rather than an absence the reader has to go and diff by hand.
+        let deltas = OutputFormatter::function_deltas("gone 700\n", "fresh 300\ngone 0\n").unwrap();
+        let gone = deltas
+            .iter()
+            .find(|delta| delta.name == "gone")
+            .expect("`gone` is on both sides");
+        let fresh = deltas
+            .iter()
+            .find(|delta| delta.name == "fresh")
+            .expect("`fresh` is new");
+
+        assert_eq!((gone.baseline, gone.current, gone.delta()), (700, 0, -700));
+        assert_eq!(
+            (fresh.baseline, fresh.current, fresh.delta()),
+            (0, 300, 300)
+        );
+        assert_eq!(fresh.scale(), DeltaScale::Regression);
+        assert_eq!(gone.scale(), DeltaScale::Improvement);
+    }
+
+    #[test]
+    fn the_biggest_move_is_first_and_ties_break_on_the_name() {
+        let baseline = "small 10\nbig 10\nalpha 1000\nomega 1000\n";
+        let current = "small 20\nbig 1010\nalpha 10\nomega 10\n";
+
+        let names: Vec<String> = OutputFormatter::function_deltas(baseline, current)
+            .unwrap()
+            .into_iter()
+            .map(|delta| delta.name)
+            .collect();
+
+        // 990 each for `alpha` and `omega`, tied on size and broken by name; `big`'s +1000 is the
+        // largest move, so it leads; `small`'s +10 is last.
+        assert_eq!(names, ["big", "alpha", "omega", "small"]);
+    }
+
+    #[test]
+    fn a_malformed_profile_is_reported_before_any_comparison() {
+        // Which file is broken has to be discoverable, and a delta computed from a half-read file
+        // would be a wrong answer rather than a refused one.
+        let error = OutputFormatter::function_deltas("stack 1\n", "not a folded line\n")
+            .expect_err("the current file has no cost");
+        assert!(error.contains("line 1"), "{error}");
+        assert!(
+            error.starts_with("current:"),
+            "two files were read and the message must say which one: {error}"
+        );
+    }
+
+    #[test]
+    fn the_compare_report_shows_both_counts_and_the_move() {
+        let deltas = OutputFormatter::function_deltas("a 100\nb 100\n", "a 40\nb 160\n").unwrap();
+        let report = OutputFormatter::to_compare_report(&deltas, false);
+        let lines: Vec<&str> = report.lines().collect();
+
+        assert_eq!(
+            lines.first().expect("a header"),
+            &"Cost comparison, baseline → current (exclusive cost per function):"
+        );
+        // `b` moved +60 and `a` moved -60, tied on size, so `a` leads and `b` follows.
+        assert!(
+            lines[1].starts_with(" a  ") && lines[1].ends_with("-60"),
+            "expected `a`'s row first: {:?}",
+            lines[1]
+        );
+        assert!(
+            lines[2].starts_with(" b  ") && lines[2].ends_with("+60"),
+            "expected `b`'s row second: {:?}",
+            lines[2]
+        );
+        // Both counts are on the line, because a delta alone cannot say how large a change it is.
+        assert!(
+            lines[1].contains("100") && lines[1].contains("40"),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[3].starts_with(" total") && lines[3].contains("200") && lines[3].ends_with("+0"),
+            "the totals row: {:?}",
+            lines[3]
+        );
+        assert_eq!(
+            lines.last().expect("the tally"),
+            &"2 of 2 functions changed cost, 0 unchanged"
+        );
+    }
+
+    #[test]
+    fn the_compare_report_leaves_unchanged_functions_out_and_says_how_many() {
+        let deltas = OutputFormatter::function_deltas(
+            "moved 100\nstill 50\nalso 25\n",
+            "moved 10\nstill 50\nalso 25\n",
+        )
+        .unwrap();
+        let report = OutputFormatter::to_compare_report(&deltas, false);
+        let lines: Vec<&str> = report.lines().collect();
+
+        assert_eq!(
+            lines.len(),
+            4,
+            "header, one row, totals, tally — the two unchanged functions are not rows: {report:?}"
+        );
+        assert!(lines[1].starts_with(" moved"), "{}", lines[1]);
+        assert!(
+            lines.last().unwrap().contains("2 unchanged"),
+            "the omitted count is stated: {:?}",
+            lines.last()
+        );
+    }
+
+    #[test]
+    fn two_identical_profiles_say_so_instead_of_printing_a_bare_header() {
+        let profile = "a 100\nb 50\n";
+        let deltas = OutputFormatter::function_deltas(profile, profile).unwrap();
+        let report = OutputFormatter::to_compare_report(&deltas, false);
+
+        assert!(report.contains("no function's cost changed"), "{report:?}");
+        assert!(report.contains("2 compared"), "{report:?}");
+        // The totals row still prints: "nothing moved per function" and "the two runs add up
+        // differently" cannot both be true, and the reader checking that wants the number.
+        assert!(report.contains(" total"), "{report:?}");
+    }
+
+    #[test]
+    fn the_compare_report_colours_moves_only_when_asked() {
+        let deltas = OutputFormatter::function_deltas("a 100\nb 100\n", "a 40\nb 160\n").unwrap();
+        let plain = OutputFormatter::to_compare_report(&deltas, false);
+        let painted = OutputFormatter::to_compare_report(&deltas, true);
+
+        assert!(!plain.contains('\x1b'), "{plain:?}");
+        // Red for the regression, green for the improvement, each on its own row.
+        assert!(painted.contains("\x1b[31m+60\x1b[0m"), "{painted:?}");
+        assert!(painted.contains("\x1b[32m-60\x1b[0m"), "{painted:?}");
+        assert_eq!(
+            painted.lines().count(),
+            plain.lines().count(),
+            "color must not change how many lines the report is"
+        );
+    }
+
+    #[test]
+    fn the_compare_report_consumes_the_formatters_own_output() {
+        // Same composition check `to_differential_folded` has: what stage 4 writes is what
+        // `compare` reads, with no format translation in between.
+        let baseline = OutputFormatter::to_collapsed_stack(
+            &node("main", 10, vec![leaf("compute_heavy_loop", 400)]),
+            &Metric::Cpu,
+        );
+        let current = OutputFormatter::to_collapsed_stack(
+            &node("main", 10, vec![leaf("compute_heavy_loop", 900)]),
+            &Metric::Cpu,
+        );
+
+        let deltas = OutputFormatter::function_deltas(&baseline, &current).unwrap();
+        let moved = deltas
+            .iter()
+            .find(|delta| delta.name == "compute_heavy_loop")
+            .expect("the fixture's hot loop should be a row");
+        assert_eq!(moved.delta(), 500);
+        assert!(
+            OutputFormatter::to_compare_report(&deltas, false).contains("1 of 2 functions changed"),
+            "the unchanged `main` frame is tallied, not printed"
+        );
+    }
+
+    /// #215's JSON format: parse the document rather than match its text, because the claim is that a
+    /// program can read it.
+    fn json_tree(root: &CallStackNode, metric: &Metric) -> serde_json::Value {
+        let artifact = OutputFormatter::to_json_tree(root, metric);
+        serde_json::from_str(&artifact).unwrap_or_else(|error| {
+            panic!("`--format json` has to write a JSON document, got {error}: {artifact}")
+        })
+    }
+
+    #[test]
+    fn the_json_document_names_the_metric_the_folded_file_cannot() {
+        // The reason this format exists next to `folded`: a `.folded` file has no metric field, so
+        // `compare` cannot check that two files agreed on `--metric`. Here the disagreement is
+        // visible in the document instead.
+        let tree = node("main", 10, vec![leaf("sum_squares", 90)]);
+        for (metric, name) in [
+            (Metric::Cpu, "cpu"),
+            (Metric::Memory, "memory"),
+            (Metric::Hostcalls, "hostcalls"),
+        ] {
+            assert_eq!(
+                json_tree(&tree, &metric)["metric"],
+                name,
+                "the metric has to be readable from the artifact"
+            );
+        }
+    }
+
+    #[test]
+    fn a_json_frame_carries_the_location_and_both_cost_columns() {
+        // Folded stacks flatten the tree into a path and keep one number. The JSON form keeps what
+        // the tree already knew and cannot put in a path: `file:line`, and exclusive beside inclusive.
+        let mut child = leaf("sum_squares", 90);
+        child.frame.file_path = Some("src/lib.rs".to_string());
+        child.frame.line_number = Some(12);
+        child.exclusive_mem = 7;
+        child.inclusive_mem = 7;
+        let tree = node("main", 10, vec![child]);
+
+        let document = json_tree(&tree, &Metric::Cpu);
+        assert_eq!(document["root"]["function"], "main");
+        assert_eq!(document["root"]["children"][0]["function"], "sum_squares");
+        assert_eq!(document["root"]["children"][0]["file"], "src/lib.rs");
+        assert_eq!(document["root"]["children"][0]["line"], 12);
+        assert_eq!(document["root"]["children"][0]["exclusive"]["cpu"], 90);
+        assert_eq!(document["root"]["children"][0]["exclusive"]["memory"], 7);
+        assert_eq!(document["root"]["inclusive"]["cpu"], 100);
+
+        let unresolved = json_tree(&leaf("wasm[0]", 0), &Metric::Cpu);
+        assert!(unresolved["root"]["file"].is_null());
+        assert!(unresolved["root"]["line"].is_null());
+        assert!(unresolved["root"]["children"].is_array());
+    }
+
+    #[test]
+    fn the_json_emits_children_in_sorted_order_not_the_map_s() {
+        // `children` is a `HashMap`, so iteration order is not stable across processes. The folded
+        // writer does not care — its lines are distinguished by whole paths — but a CI job that diffs
+        // JSON artifacts cares a great deal, and a sibling order that moved would read as a
+        // regression. So the arrays are sorted, which this pins from a tree whose children are built
+        // in an order no reader would write: if the writer passed the map through, `zulu` would come
+        // first, and it does not.
+        let tree = node(
+            "main",
+            1,
+            vec![leaf("zulu", 20), leaf("alpha", 10), leaf("mike", 30)],
+        );
+        let document = json_tree(&tree, &Metric::Cpu);
+        let names: Vec<&str> = document["root"]["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|child| child["function"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["alpha", "mike", "zulu"],
+            "`children` has to be emitted in sorted order, not the map's order"
+        );
+    }
+
+    #[test]
+    fn the_raw_stream_is_the_events_and_nothing_else() {
+        // The format's whole promise: what the engine reported, before naming or aggregation. No
+        // frame names, no tree, no metric column — one line per event with its own deltas.
+        let events = vec![
+            TraceEvent {
+                pc: 0,
+                event_type: EventType::Call,
+                cpu_cost: 1,
+                mem_cost: 0,
+            },
+            TraceEvent {
+                pc: 42,
+                event_type: EventType::HostCall,
+                cpu_cost: 1000,
+                mem_cost: 64,
+            },
+        ];
+        assert_eq!(
+            OutputFormatter::to_raw_events(&events),
+            "call pc=0 cpu=1 mem=0\nhost_call pc=42 cpu=1000 mem=64\n"
+        );
+    }
+
+    #[test]
+    fn every_event_kind_is_spelled_once_and_distinctly() {
+        // `event_kind` maps five variants onto five words; a repeated word would merge two boundary
+        // kinds in a format whose only content is the boundary kind.
+        let kinds = [
+            (EventType::Call, "call"),
+            (EventType::Return, "return"),
+            (EventType::Step, "step"),
+            (EventType::HostCall, "host_call"),
+            (EventType::HostReturn, "host_return"),
+        ];
+        let mut words: Vec<&str> = Vec::new();
+        for (kind, word) in &kinds {
+            let line = OutputFormatter::to_raw_events(&[TraceEvent {
+                pc: 0,
+                event_type: kind.clone(),
+                cpu_cost: 0,
+                mem_cost: 0,
+            }]);
+            assert!(
+                line.starts_with(*word),
+                "{kind:?} has to be spelled `{word}`, got {line:?}"
+            );
+            words.push(*word);
+        }
+        let unique: BTreeSet<&str> = words.iter().copied().collect();
+        assert_eq!(unique.len(), kinds.len(), "two boundary kinds share a word");
+    }
+
+    #[test]
+    fn a_trace_that_recorded_nothing_is_an_empty_stream() {
+        // The raw format writes exactly what it was handed, so an empty trace is an empty file and
+        // not a header, a placeholder line, or a zero. Measured through the CLI, the file beside this
+        // claim has two lines (`call` and `return`) even at the default `--sample-rate 1000`, because
+        // boundaries are emitted unconditionally and only steps are throttled.
+        assert_eq!(OutputFormatter::to_raw_events(&[]), "");
+    }
+
+    #[test]
+    fn the_json_and_folded_formats_agree_on_one_tree_s_cost() {
+        // Two serializations of the same tree must not disagree about what it cost, or a reader who
+        // switches formats sees a different profile from the same run.
+        let tree = node("main", 10, vec![leaf("sum_squares", 90)]);
+        let document = json_tree(&tree, &Metric::Cpu);
+        let folded = OutputFormatter::parse_folded(&OutputFormatter::to_collapsed_stack(
+            &tree,
+            &Metric::Cpu,
+        ))
+        .unwrap();
+
+        let json_total = document["root"]["exclusive"]["cpu"].as_u64().unwrap()
+            + document["root"]["children"][0]["exclusive"]["cpu"]
+                .as_u64()
+                .unwrap();
+        let folded_total: u64 = folded.values().sum();
+        assert_eq!(json_total, folded_total);
+        assert_eq!(json_total, 100);
     }
 }

@@ -1,5 +1,9 @@
 use crate::models::{EventType, TraceEvent};
 use soroban_env_host::{Host, budget::AsBudget};
+// `error` is deliberately absent. With the subscriber #214 installs, an `error!` on a fatal path
+// prints a second copy of the sentence `main` already prints, with a module path in front of it;
+// the three sites that logged here are `debug!` now, so the breadcrumb survives for `-vv` while
+// the user-facing text stays single-sourced in the CLI.
 use tracing::{debug, error, info, trace};
 
 /// Collects costed execution events while a WASM contract runs under `wasmi`.
@@ -90,7 +94,7 @@ impl ExecutionTracer {
         );
         self.instruction_count = self.instruction_count.saturating_add(1);
         if self.instruction_count > self.instruction_ceiling {
-            error!("Instruction ceiling exceeded at PC: {}", pc);
+            debug!("Instruction ceiling exceeded at PC: {}", pc);
             return Err("Instruction ceiling exceeded");
         }
 
@@ -228,7 +232,7 @@ pub fn load_wasm_file(path: &str) -> std::io::Result<Vec<u8>> {
     }
     let bytes = std::fs::read(path)?;
     if bytes.len() < 4 || &bytes[0..4] != b"\0asm" {
-        error!("Invalid WASM signature for file: {}", path);
+        debug!("Invalid WASM signature for file: {}", path);
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "Invalid WASM signature",
@@ -281,11 +285,12 @@ pub struct ProfilerState {
     pub last_fuel: u64,
 }
 
-/// Instantiate a module and run its start function, with no host imports registered.
+/// Instantiate a module against the real Soroban host and run its start function.
 ///
-/// The linker is intentionally empty: the fixture contracts are pure computation, and
-/// any contract that imports a Soroban host function will fail here until the real host
-/// bindings are wired up.
+/// The linker comes from [`link_soroban_host`](crate::host::link_soroban_host), so a contract that
+/// imports `vec_new` or `obj_from_u64` instantiates and runs the real host implementation while it
+/// does. What the host itself cannot serve — ledger state, contract-to-contract calls — traps from
+/// inside the run rather than failing here; see the module documentation on `soroban_cost_profiler::host`.
 #[tracing::instrument(skip(engine, store, module))]
 pub fn instantiate_module(
     engine: &wasmi::Engine,
@@ -293,7 +298,7 @@ pub fn instantiate_module(
     module: &wasmi::Module,
 ) -> Result<wasmi::Instance, wasmi::Error> {
     info!("Instantiating WASM module");
-    let linker = <wasmi::Linker<ProfilerState>>::new(engine);
+    let linker = crate::host::link_soroban_host(engine)?;
     linker.instantiate_and_start(store, module)
 }
 
@@ -369,7 +374,7 @@ pub fn invoke_function(
     });
 
     let func = instance.get_func(&mut *store, func_name).ok_or_else(|| {
-        error!("Function '{}' not found", func_name);
+        debug!("Function '{}' not found", func_name);
         wasmi::Error::new(format!("Function '{}' not found", func_name))
     })?;
 

@@ -1,6 +1,6 @@
 # DWARF Mapping: how a WASM address becomes a Rust source frame
 
-Stage 2 of the pipeline (`src/source_map.rs`) turns the program counters in a `TraceEvent` stream
+Stage 2 of the pipeline (`src/source_map/`) turns the program counters in a `TraceEvent` stream
 into the names a flamegraph shows. This is the contributor-facing guide to what `addr2line` actually
 does with those bytes, and to the ways it can return nothing while every call in it succeeded.
 
@@ -26,7 +26,9 @@ empty bytes for that section id.
 
 `WasmSections::parse` walks the section table (section id, payload length, then, for a custom
 section, the name's length prefix and bytes) and keeps `name` plus anything starting with `.debug`.
-That is the only hand-written parsing in the stage. Everything above it is `gimli`:
+That is the only hand-written parsing in the stage, and it lives on its own in
+`src/source_map/wasm.rs` — the container walk needs nothing from `gimli`, and keeping it separate is
+what makes the boundary above it checkable. Everything above it is `gimli`:
 
 ```rust
 let dwarf = gimli::Dwarf::load(|id| reader(sections.get(id.name()).unwrap_or(&[])))?;
@@ -38,6 +40,14 @@ The `AGENTS.md` constraint "no custom DWARF parsing" is satisfied by that bounda
 sections, never DWARF ones. Note `Dwarf::load` copies each section into an `Rc<[u8]>` reader rather
 than borrowing the caller's buffer, because the mapper has to outlive the `&[u8]` it was constructed
 from and keep serving lookups for a whole trace.
+
+From `Dwarf::load` downward the stage is one file, `src/source_map/dwarf.rs`, which is the boundary as
+something a reviewer can check instead of something they have to read the code to believe: it holds
+the `gimli` and `addr2line` traversal, the error the stage reports, and the address map `CodeMap`,
+and it is the only file in the stage that names a `gimli` type. The hand-written parsing that does
+exist is all container-level and lives beside the bytes it reads — the section table in `wasm.rs`, the
+`name` subsections in `names.rs`, and the code section's function framing in `CodeMap::parse`, which is
+in `dwarf.rs` because the address map it produces is what a DWARF address means.
 
 ## The address space, which is the part that bites
 
@@ -205,6 +215,11 @@ is not part of a run, because two sibling closures in one function are different
 `CallStackNode`'s children are keyed by name — flattening both to `[closure]` would pool them into a
 single frame and lose which one spent the fuel.
 
+The rewrite lives in the `src/source_map/mod.rs` facade, not in the `src/source_map/dwarf.rs` module
+whose `frame_name` calls it, because #157's `name`-section path calls the same function on the same
+shapes: a closure has to render identically whichever of the two sources named it, and one shared
+helper is the mechanism behind the claim that they agree.
+
 `{{closure}}`, the spelling #155 names, is legacy mangling. v0 encodes a closure structurally
 (`…13closure_probe5outer0E…` in the same crate's `name` section, the trailing digit being the
 disambiguator), so `rustc-demangle` renders a modern closure as `{closure#N}` and neither probe build
@@ -229,7 +244,9 @@ and the fact that binaryen deletes it unless `-g` is passed are in
 version byte, which is only decidable because the bodies tile the payload exactly — and keeps kind `1`
 alone. Kind `0` is the module name and kind `7`, which both fixtures carry, names globals; unknown
 kinds are skipped rather than rejected, because the section is shared with proposals this stage never
-reads.
+reads. It lives in `src/source_map/names.rs`, which is the "needs no `gimli`" claim above as a file
+boundary: nothing in that module names a DWARF type, so the fallback cannot have grown a dependency
+on the traversal it is the alternative to.
 
 Two things about the records decide the design, and both are #141's measurements rather than guesses:
 
@@ -369,8 +386,16 @@ the pair is committed and the big one is not.
 
 ## See also
 
-* `src/source_map.rs` — the module docs carry the same facts at code level, plus the dependency
-  rationale for `gimli`'s feature set.
+* `src/source_map/mod.rs` — the facade: the module docs carry the same facts at code level, plus the
+  dependency rationale for `gimli`'s feature set and the threshold that turns a degenerate line-table
+  sample into a warning.
+* `src/source_map/wasm.rs` — the section walk itself, with the byte-assembly helpers its tests use
+  to build modules that no toolchain here can emit.
+* `src/source_map/names.rs` — the `name`-section fallback, and the synthetic-module helpers that pin
+  the import offset neither committed fixture can.
+* `src/source_map/dwarf.rs` — the traversal this document describes: `CodeMap`, `SourceMapError`, the
+  `gimli`/`addr2line` loading, and the two `SourceMapper` methods that walk line tables — the one that
+  resolves an address and the one that samples the tables for the facade's degenerate check.
 * `docs/spikes/02_wasm_name_section_fallback.md` — what survives `wasm-opt` and `stellar contract
   build`, and the `name`-section layout.
 * `docs/internals/tracer_architecture.md` — why the `pc` reaching this stage is currently always `0`.

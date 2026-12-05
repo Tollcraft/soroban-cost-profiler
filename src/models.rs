@@ -269,3 +269,36 @@ pub enum Metric {
     Memory,
     Hostcalls,
 }
+
+/// How the artifact written by a profiling run is serialized (#215).
+///
+/// Three answers to three different questions. `folded` is the one every other document in this
+/// repository describes, because speedscope.app and `flamegraph.pl` read it and `compare` re-reads
+/// it. `json` is the same tree for a program that has to walk it — with two things the folded format
+/// has nowhere to put: the metric and each frame's source file are fields in the document, so a JSON
+/// artifact cannot be silently diffed against a run that disagreed on `--metric` the way two
+/// `.folded` files can. `raw` is the event stream before aggregation, which is the only one of the
+/// three that shows a reader what the engine actually reported — one line per recorded event, no
+/// source names, no tree — and therefore the only one whose output grows with the engine's own
+/// reporting, rather than with the aggregation the other two run on top of it.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Folded,
+    Json,
+    Raw,
+}
+
+impl Format {
+    /// What this format's artifact is, in the words a write failure puts in its message.
+    ///
+    /// Spelled out per variant rather than one generic phrase because "failed to write folded stack
+    /// to profile.folded" is quoted in `docs/troubleshooting.md` and is true only of `folded`; a
+    /// JSON file described the same way sends a reader to the wrong section of that guide.
+    pub fn artifact_label(&self) -> &'static str {
+        match self {
+            Format::Folded => "folded stack",
+            Format::Json => "JSON call tree",
+            Format::Raw => "raw event stream",
+        }
+    }
+}

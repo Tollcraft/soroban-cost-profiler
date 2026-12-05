@@ -15,4 +15,6 @@ Function boundaries (`TraceEvent::Call` and `TraceEvent::Return`) bypass the sam
 
 ## Soroban Host
 
-The profiler instantiates a native `soroban_env_host::Host` to manage cross-contract calls and ledger state injections. During execution, any host function call that traps into the Soroban environment seamlessly proxies back to our instantiated `Host`.
+The profiler builds a native `soroban_env_host::Host` and registers its whole interface — 199 functions across the eleven one-character Soroban modules — into the `wasmi` linker the module is instantiated against (`src/host.rs`). That is what lets a real `soroban-sdk` build run here at all: the guest's imports resolve, each call crosses into the production host, and the tracer's `CallingHost`/`ReturningFromHost` hooks cost the call from the host's own budget.
+
+Two things the host still cannot give a contract. A *storage* read — `get_contract_data` and its siblings, and `require_auth` — builds its key from the current contract ID, and a directly invoked export has no contract frame to supply one, so the read fails with a host error before it consults anything; `--state` installs a ledger snapshot for the host to read through (`src/state.rs`) but writes no frame, and the five reads of ledger *info* (sequence, timestamp, version, network ID, max live-until) are what it does serve. And `call` (contract-to-contract) returns a host error instead of re-entering the engine, because the `Env` methods here run with no live caller to hand to the host's dispatcher.
