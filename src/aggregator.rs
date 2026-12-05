@@ -70,6 +70,8 @@ fn open_node(frame: SourceFrame) -> CallStackNode {
         inclusive_mem: 0,
         exclusive_hostcalls: 0,
         inclusive_hostcalls: 0,
+        max_depth: 1,
+        call_count: 1,
         children: HashMap::new(),
     }
 }
@@ -126,6 +128,8 @@ fn merge(into: &mut CallStackNode, from: CallStackNode) {
     into.exclusive_hostcalls = into
         .exclusive_hostcalls
         .saturating_add(from.exclusive_hostcalls);
+    into.call_count = into.call_count.saturating_add(from.call_count);
+    into.max_depth = into.max_depth.max(from.max_depth);
 
     for (key, child) in from.children {
         match into.children.get_mut(&key) {
@@ -158,6 +162,15 @@ fn compute_inclusive(node: &mut CallStackNode) -> (u64, u64, u64) {
     node.inclusive_cpu = cpu;
     node.inclusive_mem = mem;
     node.inclusive_hostcalls = hostcalls;
+    let child_max_depth = node
+        .children
+        .values()
+        .map(|child| child.max_depth)
+        .max()
+        .unwrap_or(0);
+    if !node.children.is_empty() {
+        node.max_depth = node.max_depth.max(1 + child_max_depth);
+    }
     (cpu, mem, hostcalls)
 }
 
@@ -171,25 +184,33 @@ fn compute_inclusive(node: &mut CallStackNode) -> (u64, u64, u64) {
 fn fold_roots(roots: Vec<CallStackNode>) -> CallStackNode {
     let mut roots = roots.into_iter();
 
-    // The first frame is the run's entry point; later ones are folded beneath it.
-    let Some(mut root) = roots.next() else {
+    let Some(first) = roots.next() else {
         return open_node(empty_frame());
     };
 
-    for frame in roots {
-        if frame.frame.function_name == root.frame.function_name {
-            merge(&mut root, frame);
-        } else {
-            let key = frame.frame.function_name.clone();
-            match root.children.get_mut(&key) {
-                Some(existing) => merge(existing, frame),
-                None => {
-                    root.children.insert(key, frame);
-                }
+    let remaining: Vec<CallStackNode> = roots.collect();
+    if remaining.is_empty() {
+        return first;
+    }
+
+    // Keep unrelated top-level frames as siblings instead of nesting them under the
+    // first frame. A synthetic root holds them so the returned tree stays one node.
+    let mut root = open_node(SourceFrame {
+        function_name: "profile".to_string(),
+        file_path: None,
+        line_number: None,
+    });
+    let mut all = vec![first];
+    all.extend(remaining);
+    for frame in all {
+        let key = frame.frame.function_name.clone();
+        match root.children.get_mut(&key) {
+            Some(existing) => merge(existing, frame),
+            None => {
+                root.children.insert(key, frame);
             }
         }
     }
-
     root
 }
 

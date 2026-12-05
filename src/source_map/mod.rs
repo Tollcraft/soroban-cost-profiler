@@ -690,6 +690,20 @@ mod tests {
     use super::wasm::tests::module;
     use super::*;
 
+    #[test]
+    fn source_mapper_new_does_not_panic_on_malformed_input() {
+        let cases: &[&[u8]] = &[
+            b"",
+            b"\0asm",
+            b"\0asm\x01\x00\x00\x00",
+            b"\x00\x61\x73\x6d\x01\x00\x00\x00\x01\x00",
+            b"not wasm at all",
+        ];
+        for input in cases {
+            let _ = SourceMapper::new(input);
+        }
+    }
+
     /// The name each defined function's first byte answers with, through the fallback.
     ///
     /// `pub(super)` because `names`'s own tests ask the same question of the modules they assemble,
