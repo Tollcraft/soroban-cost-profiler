@@ -8,7 +8,7 @@ Completed in hardening rounds 1-3:
 - Item 7 (host snapshot stack)
 - Items 12, 13, 15 (supply chain docs/CI/security policy)
 - Item 6 and 8 documented in README
-Remaining lower-priority items (9, 10, 11, 14) are tracked but not yet changed.
+Remaining lower-priority items implemented: 9, 10, 11, 14.
 
 
 Senior-engineer review before filing appeal. **No code changes were made**; this file is the ranked work list.

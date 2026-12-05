@@ -27,6 +27,8 @@ mod tests {
             inclusive_mem: 0,
             exclusive_hostcalls: 0,
             inclusive_hostcalls: 0,
+            max_depth: 1,
+            call_count: 1,
             children: HashMap::new(),
         };
 
@@ -42,6 +44,8 @@ mod tests {
             inclusive_mem: 0,
             exclusive_hostcalls: 0,
             inclusive_hostcalls: 0,
+            max_depth: 1,
+            call_count: 1,
             children: HashMap::new(),
         };
 

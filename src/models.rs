@@ -54,6 +54,8 @@ pub struct CallStackNode {
     pub inclusive_mem: u64,
     pub exclusive_hostcalls: u64,
     pub inclusive_hostcalls: u64, // Mem cost of this function + all its children
+    pub max_depth: usize,
+    pub call_count: u64,
     pub children: HashMap<String, CallStackNode>,
 }
 
@@ -209,6 +211,8 @@ mod tests {
             inclusive_mem: 0,
             exclusive_hostcalls: 0,
             inclusive_hostcalls: 0,
+            max_depth: 1,
+            call_count: 1,
             children: children
                 .into_iter()
                 .map(|child| (child.frame.function_name.clone(), child))
