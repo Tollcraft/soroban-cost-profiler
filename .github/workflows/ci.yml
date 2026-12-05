@@ -26,8 +26,11 @@ jobs:
     - name: Check Formatting
       run: cargo fmt --all -- --check
 
-    - name: Run Clippy
+    - name: Lint (Clippy)
       run: cargo clippy --workspace --all-targets -- -D warnings
+
+    - name: Build
+      run: cargo build --release
 
     - name: Run Tests
       run: cargo test --workspace

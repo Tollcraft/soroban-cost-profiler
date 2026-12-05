@@ -1,0 +1,21 @@
+{
+  "ignore": [
+    "CODE-002",
+    "CODE-003",
+    "TST-002",
+    "TST-004",
+    "SEC-003",
+    "RT-003"
+  ],
+  "ignore_paths": {
+    "HYG-006": [
+      "vendor/"
+    ],
+    "SEC-001": [
+      "vendor/"
+    ],
+    "HYG-007": [
+      "fixtures/**"
+    ]
+  }
+}

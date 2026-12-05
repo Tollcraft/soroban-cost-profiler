@@ -5,3 +5,10 @@
 # dependencies, so neither file carries information worth committing.
 fixtures/dwarf_probe/target/
 fixtures/dwarf_probe/Cargo.lock
+
+# Project Prep
+.env
+node_modules/
+build/
+target/
+*.wasm
