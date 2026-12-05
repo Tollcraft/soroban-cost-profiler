@@ -248,6 +248,8 @@ pub fn load_wasm_file(path: &str) -> std::io::Result<Vec<u8>> {
 pub fn setup_engine() -> wasmi::Engine {
     let mut config = wasmi::Config::default();
     config.consume_fuel(true);
+    config.allow_start_fn(false);
+    config.set_max_stack_height(512 * 1024);
     wasmi::Engine::new(&config)
 }
 
