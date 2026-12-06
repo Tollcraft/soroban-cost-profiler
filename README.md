@@ -3,6 +3,7 @@
   <p><strong>Visual flamegraphs and execution tracing for Soroban smart contracts</strong></p>
   <p>
     <img src="https://img.shields.io/github/actions/workflow/status/Tollcraft/soroban-cost-profiler/ci.yml?branch=main" alt="CI Status" />
+    <a href="https://scorecard.dev/viewer/?uri=github.com/Tollcraft/soroban-cost-profiler"><img src="https://api.scorecard.dev/projects/github.com/Tollcraft/soroban-cost-profiler/badge" alt="OpenSSF Scorecard" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License" /></a>
   </p>
   <p>
