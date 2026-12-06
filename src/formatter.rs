@@ -261,6 +261,8 @@ impl OutputFormatter {
                 "memory": node.inclusive_mem,
                 "hostcalls": node.inclusive_hostcalls,
             },
+            "max_depth": node.max_depth,
+            "call_count": node.call_count,
             "children": children
                 .iter()
                 .copied()
