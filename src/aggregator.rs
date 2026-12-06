@@ -177,10 +177,9 @@ fn compute_inclusive(node: &mut CallStackNode) -> (u64, u64, u64) {
 /// Combine top-level frames into the single tree this stage returns.
 ///
 /// One traced run has exactly one host-initiated call, so `roots` normally holds one frame. If a
-/// drained tracer is reused across invocations, repeats of the same export merge into the root
-/// (their costs add, as for any repeated call) and a differently named root becomes a child of
-/// the first — a choice, because [`CallStackNode`] gives the pipeline one frame to return rather
-/// than a forest.
+/// drained tracer is reused across invocations, multiple roots are kept as siblings beneath a
+/// synthetic root rather than nesting unrelated entries under the first one — a choice, because
+/// [`CallStackNode`] gives the pipeline one frame to return rather than a forest.
 fn fold_roots(roots: Vec<CallStackNode>) -> CallStackNode {
     let mut roots = roots.into_iter();
 
@@ -196,7 +195,7 @@ fn fold_roots(roots: Vec<CallStackNode>) -> CallStackNode {
     // Keep unrelated top-level frames as siblings instead of nesting them under the
     // first frame. A synthetic root holds them so the returned tree stays one node.
     let mut root = open_node(SourceFrame {
-        function_name: "profile".to_string(),
+        function_name: "<profile>".to_string(),
         file_path: None,
         line_number: None,
     });
@@ -452,6 +451,40 @@ mod tests {
         );
         assert_eq!(tree.exclusive_cpu, 75);
         assert_eq!(tree.inclusive_cpu, 75);
+    }
+
+    #[test]
+    fn recursion_keeps_a_call_count_instead_of_hiding_it() {
+        let tree = aggregate(vec![
+            event(1, EventType::Call, 0, 0),
+            event(1, EventType::Call, 0, 0),
+            event(1, EventType::Step, 30, 0),
+            event(1, EventType::Return, 0, 0),
+            event(1, EventType::Call, 0, 0),
+            event(1, EventType::Step, 45, 0),
+            event(1, EventType::Return, 0, 0),
+            event(1, EventType::Return, 0, 0),
+        ]);
+
+        assert_eq!(tree.children.len(), 0);
+        assert_eq!(tree.call_count, 3);
+    }
+
+    #[test]
+    fn unrelated_roots_are_siblings_under_a_synthetic_root() {
+        let tree = aggregate(vec![
+            event(1, EventType::Call, 0, 0),
+            event(1, EventType::Step, 10, 0),
+            event(1, EventType::Return, 0, 0),
+            event(2, EventType::Call, 0, 0),
+            event(2, EventType::Step, 20, 0),
+            event(2, EventType::Return, 0, 0),
+        ]);
+
+        assert_eq!(tree.frame.function_name, "<profile>");
+        assert!(tree.children.contains_key("wasm[1]"));
+        assert!(tree.children.contains_key("wasm[2]"));
+        assert_eq!(tree.max_depth, 2);
     }
 
     #[test]
