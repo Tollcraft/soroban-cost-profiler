@@ -378,3 +378,7 @@ sides of a `compare` have to come from runs that agreed on `--metric` already. N
 ```sh
 soroban-cost-profiler --help   # flags, the exit-code table, worked examples
 ```
+
+## Before and after compare
+
+Use the `compare` subcommand to compare two profiles. See src/formatter.rs:419 and src/main.rs:98.

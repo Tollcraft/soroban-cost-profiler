@@ -717,3 +717,7 @@ The one worth memorising is the trap rule: **a contract that traps keeps the tra
 exits `1`.** The contract failed; the profiler did not. `compare` exits `0` even when it prints a regression,
 because bad news is still an answer — a CI gate that had to ignore the exit code to read the table would be a
 worse tool.
+
+## Supported protocol version
+
+This build supports protocol version 28. Snapshots using another protocol version are rejected (src/state.rs:121, src/state.rs:161).

@@ -678,3 +678,11 @@ maintainers listed below, by direct message, so they are private by default.
 
 Licensed under the Apache License, Version 2.0 — see [LICENSE](LICENSE). The badge at the top of
 this page links to the same file; `Cargo.toml` carries the matching `license = "Apache-2.0"`.
+
+## Exit codes
+
+- `0`: success
+- `2`: bad argument
+- non-zero: trap or unmapped source frame
+
+See src/main.rs:471 and src/main.rs:967.
