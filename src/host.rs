@@ -850,6 +850,15 @@ mod tests {
     }
 
     #[test]
+    fn storage_type_from_word_pins_persistent_variant() {
+        let host = setup_mock_env();
+        assert_eq!(
+            StorageType::from_word(&host, 1).expect("variant 1 is Persistent"),
+            StorageType::Persistent
+        );
+    }
+
+    #[test]
     fn contract_ttl_extension_write_pins_instance_variant() {
         let mut out = [WasmVal::I64(-1)];
         ContractTtlExtension::Instance
@@ -859,6 +868,18 @@ mod tests {
             panic!("results are written as i64")
         };
         assert_eq!(raw, 1);
+    }
+
+    #[test]
+    fn storage_type_write_pins_temporary_variant() {
+        let mut out = [WasmVal::I64(-1)];
+        StorageType::Temporary
+            .write(&mut out)
+            .expect("writing a variant cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, 0);
     }
 
     #[test]
@@ -904,5 +925,10 @@ mod tests {
             panic!("output must remain i64")
         };
         assert_eq!(raw, 42);
+    }
+
+    #[test]
+    fn invalid_input_message_mentions_invalid_input() {
+        assert!(invalid_input().to_string().contains("InvalidInput"));
     }
 }
