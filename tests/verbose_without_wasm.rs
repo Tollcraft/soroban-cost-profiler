@@ -34,4 +34,11 @@ fn verbose_without_wasm_exits_one_with_error_on_stderr_only() {
         stderr.contains("--wasm"),
         "the refusal must name the missing flag, was: {stderr}"
     );
+    // clap's own wording, so the refusal is known to come from argument parsing. `profile` has a
+    // second guard for a missing `--wasm` (`src/main.rs:744-749`) that also exits `1` with an
+    // `error:` line; without this check, dropping `required = true` would leave the test green.
+    assert!(
+        stderr.contains("the following required arguments were not provided"),
+        "the refusal must be clap's, before any stage runs, was: {stderr}"
+    );
 }
