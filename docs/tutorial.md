@@ -381,4 +381,31 @@ soroban-cost-profiler --help   # flags, the exit-code table, worked examples
 
 ## Before and after compare
 
-Use the `compare` subcommand to compare two profiles. See src/formatter.rs:419 and src/main.rs:98.
+`compare <BASE> <CURRENT>` reads two `.folded` files and prints the functions whose exclusive cost
+moved, biggest move first. It runs no contract and takes no `--wasm`. The implementation is in
+`src/formatter.rs:419` and the subcommand is declared at `src/main.rs:98`.
+
+Create two small profiles, then compare them:
+
+```console
+$ cat > before.folded <<'EOF'
+wasm[0];caller_of_heavy 1512612
+wasm[0];caller_of_heavy;memory_heavy_loop 448512
+wasm[0];legacy_pack 79210
+EOF
+$ cat > after.folded <<'EOF'
+wasm[0];caller_of_heavy 1200000
+wasm[0];caller_of_heavy;memory_heavy_loop 500001
+wasm[0];packed_reader 12000
+EOF
+$ soroban-cost-profiler compare before.folded after.folded
+Cost comparison, baseline → current (exclusive cost per function):
+ caller_of_heavy    1512612  1200000  -312612
+ legacy_pack          79210        0   -79210
+ memory_heavy_loop   448512   500001   +51489
+ packed_reader            0    12000   +12000
+ total              2040334  1712001  -328333
+4 of 4 functions changed cost, 0 unchanged
+```
+
+A regression is still a successful report: `compare` exits `0` even when it prints a `+` row.
