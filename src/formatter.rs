@@ -408,10 +408,10 @@ impl OutputFormatter {
 
     /// How each function's cost moved between two `.folded` artifacts, biggest move first (#190).
     ///
-    /// Both sides are parsed with [`parse_folded`], so the input is the tool's own output format
+    /// Both sides are parsed with [`OutputFormatter::parse_folded`], so the input is the tool's own output format
     /// and a malformed file is reported with its line number rather than compared wrongly. A
     /// function on only one side is kept with `0` on the missing side — the same rule
-    /// [`to_differential_folded`] applies — because "this function disappeared" is one of the
+    /// [`OutputFormatter::to_differential_folded`] applies — because "this function disappeared" is one of the
     /// answers an optimization report exists to give.
     ///
     /// Ranking is by the *size* of the change, not its direction: the two things worth reading

@@ -337,7 +337,7 @@ impl SourceMapper {
 
     /// Whether this mapper can name functions at all, from DWARF or from the `name` section (#157).
     ///
-    /// Beside [`has_debug_info`] this separates the two degradations a user can hit, which need
+    /// Beside [`SourceMapper::has_debug_info`] this separates the two degradations a user can hit, which need
     /// different sentences: a binary with a `name` section but no line tables produces frames that
     /// name the right functions and nothing else, while one with neither produces frames named only
     /// by address.
@@ -348,7 +348,7 @@ impl SourceMapper {
     /// What this mapper detected about its own quality, for the CLI to print (#186).
     ///
     /// `None` means "nothing to report", not "nothing is wrong" — the degradations that are a
-    /// missing build flag are visible from [`has_debug_info`] and [`names_functions`] instead, and
+    /// missing build flag are visible from [`SourceMapper::has_debug_info`] and [`SourceMapper::names_functions`] instead, and
     /// this one is only measurable after the DWARF loaded.
     pub fn warning(&self) -> Option<&str> {
         self.warning.as_deref()
