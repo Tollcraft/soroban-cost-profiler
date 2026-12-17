@@ -1237,6 +1237,14 @@ mod tests {
     }
 
     #[test]
+    fn degenerate_message_nine_of_ten_is_inside_the_silent_bound() {
+        // #397: exactly 90% is the inclusive threshold documented by DEGENERATE_RATIO.
+        // The issue text expected Some at (9, 10), but main deliberately returns None
+        // here (see the sibling threshold test); pin the actual boundary value.
+        assert_eq!(degenerate_message(9, 10), None);
+    }
+
+    #[test]
     fn a_sample_past_the_threshold_names_the_percentage_it_measured() {
         let message = degenerate_message(91, 100).expect("91% is past the bound");
 
