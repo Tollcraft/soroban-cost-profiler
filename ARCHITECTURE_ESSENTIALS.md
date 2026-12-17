@@ -6,13 +6,13 @@
 * **Language:** Rust
 * **Execution & Tracing:** `wasmi` (engine) + `soroban-env-host` (the host functions a contract imports; `soroban-ledger-snapshot` reads a `--state` file into it)
 * **Source Mapping:** `gimli` / `addr2line` (parsing DWARF `.debug_info` & `.debug_line`)
-* **Visualization:** `inferno` (SVG flamegraph generation)
+* **Visualization:** text output only (`.folded`, `.json`, `.raw`); external tools such as `speedscope.app`, `flamegraph.pl` or `inferno` render it
 
 ## 2. The Profiling Pipeline
-1. **Tracer:** Intercepts `wasmi` execution to emit `TraceEvent`s at every instruction or function boundary.
+1. **Tracer:** Intercepts `wasmi` call boundaries (and host calls) to emit `TraceEvent`s; one synthetic step per boundary, since `wasmi` 2.0 has no instruction hook.
 2. **Aggregator:** Accumulates events into a logical call stack tree, computing inclusive/exclusive costs.
 3. **Source Mapper:** Translates raw WASM program counters (PCs) in the tree to human-readable Rust source lines using DWARF.
-4. **Formatter:** Serializes the resolved tree into a collapsed stack format and renders an SVG via `inferno`.
+4. **Formatter:** Serializes the resolved tree into `.folded`, `.json` or `.raw` text. It does not render a picture; external tools read the folded file.
 
 ## 3. Key Data Models
 * **`TraceEvent`**: Raw data from the engine. `(pc, cost_delta, event_type)`
@@ -23,7 +23,7 @@
 * **Zero-Code-Instrumentation:** The profiler must work on compiled WASM without developers adding tracing macros. However, they *must* configure `[profile.profiling] inherits = "release", debug = "line-tables-only"` in their `Cargo.toml` to preserve DWARF data safely.
 * Cost Metric:** Primary metric is Soroban CPU instructions, but the architecture must support memory allocations as a secondary dimension.
 * **Deterministic Output:** Tracing must be fully deterministic based on the WASM execution rules of the Soroban environment.
-* **Standard Formats:** Output must be compatible with standard folded-stack formats to allow users to use custom renderers (e.g., speedscope) if they prefer them over the built-in SVG generator.
+* **Standard Formats:** Output must be compatible with standard folded-stack formats so users can view it in their own renderer (e.g., speedscope or `flamegraph.pl`); there is no built-in SVG generator.
 
 ## 5. Hard Questions (What Could Break?)
 * **DWARF vs. Optimizations:** Soroban contracts must be profiled in `--release` to get accurate costs, but release optimizations (inlining/LTO) destroy source mapping. The flamegraph might point to inaccurate or "unknown" lines.
