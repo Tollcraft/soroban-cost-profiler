@@ -1315,6 +1315,30 @@ mod tests {
     }
 
     #[test]
+    fn has_debug_info_is_false_for_unmapped_and_true_for_dwarf_probe() {
+        assert!(!SourceMapper::unmapped().has_debug_info());
+        let mapped = SourceMapper::new(DWARF_PROBE).expect("dwarf probe");
+        assert!(mapped.has_debug_info());
+    }
+
+    #[test]
+    fn names_functions_is_false_for_unmapped_and_true_for_no_debug_probe() {
+        assert!(!SourceMapper::unmapped().names_functions());
+        let named = SourceMapper::new(NO_DEBUG_PROBE).expect("no-debug probe");
+        assert!(named.names_functions());
+    }
+
+    #[test]
+    fn unmapped_warning_is_none() {
+        assert_eq!(SourceMapper::unmapped().warning(), None);
+    }
+
+    #[test]
+    fn unmapped_resolve_zero_is_empty() {
+        assert!(SourceMapper::unmapped().resolve(0).is_empty());
+    }
+
+    #[test]
     fn collapse_closures_pins_indexed_closure_marker() {
         assert_eq!(
             collapse_closures("closure_probe::outer::{closure#0}"),
