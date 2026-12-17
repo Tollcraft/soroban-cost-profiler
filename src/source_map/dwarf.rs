@@ -772,4 +772,10 @@ mod tests {
         assert_eq!(map.to_code_address(15), None);
         assert_eq!(map.to_code_address(9), None);
     }
+
+    #[test]
+    fn not_wasm_error_display_pins_header_guidance() {
+        let text = SourceMapError::NotWasm.to_string();
+        assert!(text.starts_with("not a WebAssembly module: expected the 8-byte header"));
+    }
 }
