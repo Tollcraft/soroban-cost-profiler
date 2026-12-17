@@ -759,4 +759,17 @@ mod tests {
 
         assert_eq!(CodeMap::parse(&payload, 0), None);
     }
+
+    #[test]
+    fn code_map_to_code_address_pins_base_and_end_boundaries() {
+        let map = CodeMap {
+            base: 10,
+            len: 5,
+            bodies: vec![],
+        };
+        assert_eq!(map.to_code_address(10), Some(0));
+        assert_eq!(map.to_code_address(14), Some(4));
+        assert_eq!(map.to_code_address(15), None);
+        assert_eq!(map.to_code_address(9), None);
+    }
 }
