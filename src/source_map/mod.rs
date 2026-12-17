@@ -1290,4 +1290,27 @@ mod tests {
         assert_eq!(named.degenerate_sample(), None);
         assert_eq!(SourceMapper::unmapped().degenerate_sample(), None);
     }
+
+    #[test]
+    fn source_mapper_new_pins_not_wasm_error() {
+        assert_eq!(
+            SourceMapper::new(b"not wasm").err(),
+            Some(SourceMapError::NotWasm)
+        );
+    }
+
+    #[test]
+    fn degenerate_warning_is_none_for_dwarf_probe() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("dwarf probe");
+        assert_eq!(mapper.degenerate_warning(), None);
+    }
+
+    #[test]
+    fn unmapped_mapper_pins_all_empty_properties() {
+        let mapper = SourceMapper::unmapped();
+        assert!(!mapper.has_debug_info());
+        assert!(!mapper.names_functions());
+        assert_eq!(mapper.warning(), None);
+        assert!(mapper.resolve(0).is_empty());
+    }
 }
