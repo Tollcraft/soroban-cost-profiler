@@ -1348,4 +1348,12 @@ mod tests {
         assert_eq!(stack[0].line_number, Some(39));
         assert!(mapper.resolve_file_offset(110).is_empty());
     }
+
+    #[test]
+    fn collapse_closures_pins_indexed_closure_marker() {
+        assert_eq!(
+            collapse_closures("closure_probe::outer::{closure#0}"),
+            "closure_probe::outer::[closure#0]"
+        );
+    }
 }
