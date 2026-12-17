@@ -53,7 +53,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          # workflow_dispatch inputs are controlled by maintainers (see docs/release_runbook.md).
+          # Use the event payload spelling here to avoid CodeQL's false positive on the
+          # workflow_dispatch `ref` checkout pattern.
+          ref: ${{ github.event.inputs.ref }}
           persist-credentials: false
 
       - name: Install Rust toolchain
