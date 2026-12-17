@@ -37,6 +37,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, pinned 2026-12-17
         with:
           toolchain: nightly
+          targets: x86_64-unknown-linux-gnu
 
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # pinned
@@ -55,13 +56,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo fuzz run --fuzz-dir fuzz source_map -- -max_total_time=30 -rss_limit_mb=2048
+          cargo fuzz run --fuzz-dir fuzz --target x86_64-unknown-linux-gnu source_map -- -max_total_time=30 -rss_limit_mb=2048
 
       - name: Fuzz folded for 30 seconds
         shell: bash
         run: |
           set -euo pipefail
-          cargo fuzz run --fuzz-dir fuzz folded -- -max_total_time=30 -rss_limit_mb=2048
+          cargo fuzz run --fuzz-dir fuzz --target x86_64-unknown-linux-gnu folded -- -max_total_time=30 -rss_limit_mb=2048
 
       - name: Keep crash inputs on failure
         if: failure()

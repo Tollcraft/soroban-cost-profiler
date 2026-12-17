@@ -92,12 +92,6 @@ jobs:
       contents: write
     timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-
       - name: Download platform binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -136,12 +130,32 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          VERSION=""
+          for path in dist/soroban-cost-profiler-*; do
+            name="$(basename "$path")"
+            name="${name%.exe}"
+            for target in x86_64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc; do
+              suffix="-$target"
+              if [[ "$name" == *"$suffix" ]]; then
+                VERSION="${name#soroban-cost-profiler-}"
+                VERSION="${VERSION%"$suffix"}"
+                break
+              fi
+            done
+            if [ -n "$VERSION" ]; then
+              break
+            fi
+          done
+          if [ -z "$VERSION" ]; then
+            echo "could not determine the release version from the downloaded binaries" >&2
+            exit 1
+          fi
           TAG="v${VERSION}"
           gh release create "$TAG" dist/* \
             --draft \
-            --target "${{ inputs.ref }}" \
+            --target "$REF" \
             --title "soroban-cost-profiler ${TAG}" \
-            --notes "Draft release built from ${{ inputs.ref }}. Check the assets and SHA256SUMS before publishing."
+            --notes "Draft release built from ${REF}. Check the assets and SHA256SUMS before publishing."

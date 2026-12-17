@@ -43,9 +43,14 @@ The two `.folded` traces are also committed under `fuzz/corpus/folded/`.
 Give every run a wall-clock budget:
 
 ```sh
-cargo fuzz run source_map -- -max_total_time=60
-cargo fuzz run folded -- -max_total_time=60
+cargo fuzz run --target x86_64-unknown-linux-gnu source_map -- -max_total_time=60
+cargo fuzz run --target x86_64-unknown-linux-gnu folded -- -max_total_time=60
 ```
+
+Use your host target (for example `aarch64-apple-darwin` on Apple Silicon) instead of
+`x86_64-unknown-linux-gnu` on another platform. On Linux, pass the GNU target explicitly:
+cargo-fuzz may otherwise pick the musl target, where the address sanitizer and static libc
+do not work together.
 
 The CI workflow `.github/workflows/fuzz-smoke.yml` runs both targets for 30
 seconds each on pull requests that touch the parsers, the fuzz crate or the
