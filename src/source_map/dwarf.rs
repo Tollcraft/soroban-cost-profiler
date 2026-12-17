@@ -778,4 +778,31 @@ mod tests {
         let text = SourceMapError::NotWasm.to_string();
         assert!(text.starts_with("not a WebAssembly module: expected the 8-byte header"));
     }
+
+    #[test]
+    fn code_map_parse_pins_empty_bodies_for_zero_byte_payload() {
+        let map = CodeMap::parse(&[0x00], 0).expect("zero bodies is valid");
+        assert!(map.bodies().is_empty());
+    }
+
+    #[test]
+    fn load_dwarf_with_no_dwarf_sections_is_empty() {
+        let sections = WasmSections::parse(b"\0asm\x01\0\0\0").expect("minimal wasm header");
+        let dwarf = load_dwarf(&sections);
+        assert!(
+            dwarf
+                .debug_info
+                .units()
+                .next()
+                .expect("empty debug_info reader")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn resolve_14_pins_wrapping_add_without_hash() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("fixture DWARF");
+        let frame = mapper.resolve(14).into_iter().next().expect("frame at 14");
+        assert_eq!(frame.function_name, "<u64>::wrapping_add");
+    }
 }
