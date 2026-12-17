@@ -1313,4 +1313,12 @@ mod tests {
         assert_eq!(mapper.warning(), None);
         assert!(mapper.resolve(0).is_empty());
     }
+
+    #[test]
+    fn collapse_closures_pins_indexed_closure_marker() {
+        assert_eq!(
+            collapse_closures("closure_probe::outer::{closure#0}"),
+            "closure_probe::outer::[closure#0]"
+        );
+    }
 }
