@@ -225,9 +225,10 @@ rather than "solved" with a cosmetic diff:
   host-initiated call: `probe()` calling `work()` twice yields one Call/Return pair, not three.
   Phase 4's call tree cannot be rebuilt from boundaries the engine never reports. Pinned by
   `only_the_outer_invocation_is_recorded_as_a_boundary`.
-- **The instruction ceiling cannot halt a run.** `invoke_function` discards the `Err` returned by
-  `record_step` once the ceiling is passed, so a runaway contract runs to completion. Pinned by
-  `the_instruction_ceiling_does_not_stop_execution`.
+- **The instruction ceiling halts at a boundary, not inside a loop.** The call hook propagates the
+  `Err` returned by `record_step` once the ceiling is passed, so a boundary-heavy run stops and keeps
+  its partial trace (#213 wired the limit to `--instruction-limit`). A compute-only loop inside one
+  function body emits no boundaries and is not stopped; #252 owns the fuel-bounded fix.
 - **A trapped run keeps its trace.** An out-of-fuel contract still yields the boundaries crossed
   before the trap, which is what Phase 5's panic handling needs.
 
@@ -292,7 +293,7 @@ reads like a decision already made.
 - [ ] **CI runs the real-contract cases (#254):** `build-and-test` consumes `build-fixture`'s artifact, so
   the two `#[ignore]`d Soroban-build tests gate every pull request; the 622 KB wasm stays out of git.
   Sole owner of `.github/workflows/ci.yml` among the open issues.
-- [ ] **State documents describe the shipped tool (#255):** `README.md`'s first screen, `Cargo.toml`'s
+- [x] **State documents describe the shipped tool (#255):** `README.md`'s first screen, `Cargo.toml`'s
   description, `AGENTS.md` and both `ARCHITECTURE` files stop promising rendered SVGs and
   per-instruction counts, every `PRD.md` requirement the engine misses names the issue that owns it, and
   this file's stale "the instruction ceiling cannot halt a run" finding says what `#213` actually wired.
