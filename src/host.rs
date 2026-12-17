@@ -879,4 +879,30 @@ mod tests {
         };
         assert_eq!(raw, 0);
     }
+
+    #[test]
+    fn i64_from_word_pins_negative_value() {
+        let host = setup_mock_env();
+        assert_eq!(i64::from_word(&host, -5).expect("i64 takes any word"), -5);
+    }
+
+    #[test]
+    fn i64_write_pins_min_value() {
+        let mut out = [WasmVal::I64(0)];
+        i64::MIN.write(&mut out).expect("writing i64 cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, i64::MIN);
+    }
+
+    #[test]
+    fn void_write_leaves_output_unchanged() {
+        let mut out = [WasmVal::I64(42)];
+        Val::VOID.write(&mut out).expect("writing void cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("output must remain i64")
+        };
+        assert_eq!(raw, 42);
+    }
 }
