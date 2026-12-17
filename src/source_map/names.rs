@@ -340,4 +340,10 @@ mod tests {
         );
         assert_eq!(demangle_symbol(""), None, "an empty name keys nothing");
     }
+
+    #[test]
+    fn name_section_parse_returns_none_without_name_section() {
+        let sections = WasmSections::parse(b"\0asm\x01\0\0\0").expect("minimal wasm header");
+        assert_eq!(NameSection::parse(&sections), None);
+    }
 }
