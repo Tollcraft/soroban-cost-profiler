@@ -1314,6 +1314,41 @@ mod tests {
         assert!(mapper.resolve(0).is_empty());
     }
 
+    // #394: resolve_from_name_section(3) on the no-debug fixture mapper returns one named frame
+    // with no line number, because the `name` section has no line tables to read.
+    #[test]
+    fn resolve_from_name_section_pins_the_no_debug_boundary_at_3() {
+        let mapper = SourceMapper::new(NO_DEBUG_PROBE).expect("the stripped fixture");
+        let stack = mapper.resolve_from_name_section(3);
+
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack[0].function_name, "caller_of_heavy");
+        assert_eq!(stack[0].line_number, None);
+    }
+
+    // #395: code_map() is None for an unmapped mapper and Some for a mapper built from the DWARF
+    // fixture, which carries a code section.
+    #[test]
+    fn code_map_pins_none_for_unmapped_and_some_for_dwarf_probe() {
+        assert!(SourceMapper::unmapped().code_map().is_none());
+
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("the fixture carries DWARF");
+        assert!(mapper.code_map().is_some());
+    }
+
+    // #396: resolve_file_offset(114) on the dwarf_probe mapper resolves to caller_of_heavy at
+    // line 39, while offset 110 sits before the code section and resolves to nothing.
+    #[test]
+    fn resolve_file_offset_pins_the_dwarf_probe_boundary() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("the fixture carries DWARF");
+
+        let stack = mapper.resolve_file_offset(114);
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack[0].function_name, "caller_of_heavy");
+        assert_eq!(stack[0].line_number, Some(39));
+        assert!(mapper.resolve_file_offset(110).is_empty());
+    }
+
     #[test]
     fn has_debug_info_is_false_for_unmapped_and_true_for_dwarf_probe() {
         assert!(!SourceMapper::unmapped().has_debug_info());
