@@ -774,6 +774,12 @@ mod tests {
     }
 
     #[test]
+    fn not_wasm_error_display_pins_header_guidance() {
+        let text = SourceMapError::NotWasm.to_string();
+        assert!(text.starts_with("not a WebAssembly module: expected the 8-byte header"));
+    }
+
+    #[test]
     fn code_map_parse_pins_empty_bodies_for_zero_byte_payload() {
         let map = CodeMap::parse(&[0x00], 0).expect("zero bodies is valid");
         assert!(map.bodies().is_empty());
