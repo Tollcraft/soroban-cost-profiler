@@ -717,3 +717,21 @@ The one worth memorising is the trap rule: **a contract that traps keeps the tra
 exits `1`.** The contract failed; the profiler did not. `compare` exits `0` even when it prints a regression,
 because bad news is still an answer — a CI gate that had to ignore the exit code to read the table would be a
 worse tool.
+
+## Supported protocol version
+
+This build links a host that implements **protocol version 28**. A `--state` ledger snapshot whose
+`protocol_version` is another number is refused by name (`src/state.rs:121`, `src/state.rs:161`),
+because the cost tables belong to the protocol that ships them.
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state ledger24.json --output out.folded
+error: ledger24.json declares protocol 24 and this profiler's host implements 28. Cost tables differ between protocols, so a snapshot from another protocol is refused rather than silently re-stamped; set `protocol_version` to 28 only when the ledger really is that protocol.
+$ echo $?
+1
+$ ls out.folded
+ls: out.folded: No such file or directory
+```
+
+Fix it by profiling against a ledger snapshot that really is protocol 28. Do not edit
+`protocol_version` in a snapshot from another protocol just to make it load.

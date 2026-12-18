@@ -325,6 +325,17 @@ the `compare` table above.
 A contract that traps keeps the trace it collected up to the trap and writes it, and still exits `1`: the
 contract failed, the profiler did not.
 
+The mapping comes from `Failure::code` (`src/main.rs`): input failures (`Failure::Input`) exit `1`, profiler
+failures (`Failure::Internal`) exit `2`, and `--help`, `--version` and a completed `compare` exit `0`.
+A copy-paste check of the bad-argument path:
+
+```console
+$ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn nope
+error: 'nope' is not an exported function; the module exports caller_of_heavy, compute_heavy_loop, memory_heavy_loop
+$ echo $?
+1
+```
+
 ### The `debug` precondition
 
 The profiler requires zero *code* instrumentation, but a build with no debug info gives you frames named
