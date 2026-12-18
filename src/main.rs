@@ -982,6 +982,43 @@ mod tests {
     use clap::CommandFactory;
     use soroban_cost_profiler::models::EventType;
 
+    #[test]
+    fn read_folded_identifies_the_missing_file() {
+        let path = Path::new("/nonexistent/a.folded");
+        let message = input_failure(read_folded(path).unwrap_err());
+        assert!(
+            message.starts_with("failed to read /nonexistent/a.folded:"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn compare_requires_both_profiles_even_when_the_baseline_is_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = folded_file(&dir, "base.folded", "root;transfer 10\n");
+        let current = folded_file(&dir, "current.folded", "root;transfer 15\n");
+        // cli_e2e checks the printed deltas. A regression is still a successful comparison.
+        assert_eq!(compare(&base, &current), Ok(()));
+        std::fs::remove_file(&current).unwrap();
+        let message = input_failure(compare(&base, &current).unwrap_err());
+        assert!(
+            message.starts_with(&format!("failed to read {}:", current.display())),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn help_and_incomplete_compare_have_distinct_exit_codes() {
+        let help = Cli::try_parse_from(["profiler", "--help"]).unwrap_err();
+        let missing = Cli::try_parse_from(["profiler", "compare", "base.folded"]).unwrap_err();
+        assert_eq!(
+            missing.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert_eq!(clap_exit_code(&help), 0);
+        assert_eq!(clap_exit_code(&missing), 1);
+    }
+
     const FIXTURE: &[u8] = include_bytes!("../fixtures/dwarf_probe/dwarf_probe.wasm");
 
     /// The same three contract functions built with `debug = false`: a `name` section, no line
@@ -2077,7 +2114,7 @@ mod tests {
         };
 
         let error = input_failure(run(&cli).unwrap_err());
-        assert!(error.contains("--wasm"), "{error}");
+        assert!(error.contains("`--wasm` cannot accompany it"), "{error}");
     }
 
     /// #211's flag joins that refusal for the same reason: values are for a call, and `compare` makes
