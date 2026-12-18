@@ -931,4 +931,57 @@ mod tests {
     fn invalid_input_message_mentions_invalid_input() {
         assert!(invalid_input().to_string().contains("InvalidInput"));
     }
+
+    #[test]
+    fn val_from_word_pins_zero() {
+        let host = setup_mock_env();
+        // Word 0 is a good value (the `False` tag), so `Val` hands it back bit for bit.
+        let value = Val::from_word(&host, 0).expect("word 0 is a good value");
+        assert_eq!(value.get_payload(), from_word_payload(0).get_payload());
+        assert_eq!(value.get_payload(), 0);
+    }
+
+    #[test]
+    fn bool_write_pins_true_word() {
+        let mut out = [WasmVal::I64(-1)];
+        Val::from_bool(true)
+            .write(&mut out)
+            .expect("writing a bool cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, to_word(Val::from_bool(true).to_val()));
+    }
+
+    #[test]
+    fn has_result_pins_val_true_and_void_false() {
+        assert_eq!(
+            (<Val as HostRet>::HAS_RESULT, <Void as HostRet>::HAS_RESULT),
+            (true, false)
+        );
+    }
+
+    #[test]
+    fn contract_ttl_extension_write_pins_code_variant() {
+        let mut out = [WasmVal::I64(-1)];
+        ContractTtlExtension::Code
+            .write(&mut out)
+            .expect("writing a variant cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, 2);
+    }
+
+    #[test]
+    fn val_write_pins_tagged_word() {
+        let value = U32Val::from(7u32).to_val();
+        let mut out = [WasmVal::I64(-1)];
+        value.write(&mut out).expect("writing a word cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        // 7 in the high half, `Tag::U32Val` (4) in the low byte: the word crosses untouched.
+        assert_eq!(raw, (7 << 32) | 4);
+    }
 }
