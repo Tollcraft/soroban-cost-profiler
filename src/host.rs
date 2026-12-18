@@ -960,4 +960,28 @@ mod tests {
             (true, false)
         );
     }
+
+    #[test]
+    fn contract_ttl_extension_write_pins_code_variant() {
+        let mut out = [WasmVal::I64(-1)];
+        ContractTtlExtension::Code
+            .write(&mut out)
+            .expect("writing a variant cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, 2);
+    }
+
+    #[test]
+    fn val_write_pins_tagged_word() {
+        let value = U32Val::from(7u32).to_val();
+        let mut out = [WasmVal::I64(-1)];
+        value.write(&mut out).expect("writing a word cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        // 7 in the high half, `Tag::U32Val` (4) in the low byte: the word crosses untouched.
+        assert_eq!(raw, (7 << 32) | 4);
+    }
 }
