@@ -292,14 +292,14 @@ reads like a decision already made.
 - [ ] **Fuel-delta segment costing (#253):** the wasm between two host-call boundaries is costed from
   `Caller::get_fuel` deltas read at the host bindings rather than the synthetic unit step, so
   `exclusive_cpu` is a number the engine produced; `ProfilerState::last_fuel` is populated or deleted.
-- [ ] **CI runs the real-contract cases (#254):** `build-and-test` consumes `build-fixture`'s artifact, so
+- [x] **CI runs the real-contract cases (#254):** `build-and-test` consumes `build-fixture`'s artifact, so
   the two `#[ignore]`d Soroban-build tests gate every pull request; the 622 KB wasm stays out of git.
   Sole owner of `.github/workflows/ci.yml` among the open issues.
 - [x] **State documents describe the shipped tool (#255):** `README.md`'s first screen, `Cargo.toml`'s
   description, `AGENTS.md` and both `ARCHITECTURE` files stop promising rendered SVGs and
   per-instruction counts, every `PRD.md` requirement the engine misses names the issue that owns it, and
   this file's stale "the instruction ceiling cannot halt a run" finding says what `#213` actually wired.
-- [ ] **Warning-free rustdoc (#256):** the five unresolved intra-doc links resolve, `cargo doc --no-deps`
+- [x] **Warning-free rustdoc (#256):** the five unresolved intra-doc links resolve, `cargo doc --no-deps`
   prints nothing, and a separate `.github/workflows/docs.yml` builds docs under `-D warnings` so the
   count cannot drift again.
 - [ ] **Tree hygiene (#257):** the committed Phase-2 PR draft and the finished template script are gone,

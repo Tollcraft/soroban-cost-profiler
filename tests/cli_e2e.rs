@@ -10,10 +10,10 @@
 //! `CARGO_BIN_EXE_…` is cargo's own guarantee that the CLI binary this test executes was built by
 //! the same `cargo test` run, so there is no stale-executable window and no build step to add to the
 //! test job. It is also why the fixture here is the committed `fixtures/dwarf_probe` binary rather
-//! than the 622 KB `dummy_contract.wasm` that `fixtures/build.sh` produces: the test job has no
-//! wasm32 target and CI builds that artifact in a job whose files tests cannot read (#160 documents
-//! the same split). The contract build itself is what the `#[ignore]`d case at the bottom runs, once
-//! `fixtures/build.sh` has produced it.
+//! than the 622 KB `dummy_contract.wasm` that `fixtures/build.sh` produces: CI builds that artifact
+//! in `build-fixture`, downloads it into `target/wasm32-unknown-unknown/release/`, and runs the
+//! `#[ignore]`d case at the bottom with `--ignored` after `fixtures/build.sh`. Locally, the case
+//! runs after `fixtures/build.sh` has produced the file.
 
 use soroban_cost_profiler::formatter::OutputFormatter;
 use std::path::Path;
@@ -1127,9 +1127,10 @@ fn an_argument_that_is_not_a_number_is_refused_by_the_flag() {
 
 /// #184's literal subject: the real Soroban build, through the real binary.
 ///
-/// It is not in git (622 KB, and CI builds it in a job whose files the test job cannot read), so the
-/// case is `#[ignore]`d rather than quietly skipping when the file is absent — the same reasoning
-/// `tests/source_map_fixture.rs` gives for its counterpart. Run it after `fixtures/build.sh`:
+/// It is not in git (622 KB, and CI builds it in `build-fixture` and downloads it before this job
+/// runs it with `--ignored`), so the case is `#[ignore]`d rather than quietly skipping when the
+/// file is absent — the same reasoning `tests/source_map_fixture.rs` gives for its counterpart.
+/// CI runs this after `fixtures/build.sh`; run it locally after `fixtures/build.sh`:
 ///
 /// ```sh
 /// cargo test --test cli_e2e -- --ignored
@@ -1145,7 +1146,7 @@ fn an_argument_that_is_not_a_number_is_refused_by_the_flag() {
 /// The arguments are words, not numbers: an SDK export reads each parameter as a `Val`, so a `u32`
 /// argument arrives tagged (`value << 32 | 4` for `U32Val`, which is 42949672964 for `10`).
 #[test]
-#[ignore = "requires fixtures/build.sh; the 622 KB artifact is not in git"]
+#[ignore = "requires fixtures/build.sh; CI runs this after fixtures/build.sh"]
 fn the_real_soroban_contract_build_runs_and_its_host_calls_are_costed() {
     let bytes = std::fs::read(REAL_BUILD)
         .unwrap_or_else(|error| panic!("reading {REAL_BUILD}: {error} — run fixtures/build.sh"));
