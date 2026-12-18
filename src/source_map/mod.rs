@@ -200,7 +200,7 @@ const RESOLUTION_CACHE_LIMIT: usize = 4096;
 /// on ordinary optimized builds, and a warning that fires on a correct binary is a warning the user
 /// learns to skip past.
 ///
-/// The silent band includes the bound: exactly 90% unanswered is not degenerate, because a binary
+/// The warning starts at the bound: 90% unanswered or more is degenerate, because a binary
 /// that still answers one sample in ten is degraded rather than wrong, and the frames it does give
 /// are the ones a flamegraph is built from.
 const DEGENERATE_RATIO: f64 = 0.90;
@@ -552,7 +552,7 @@ impl SourceMapper {
     }
 }
 
-/// The warning one line-table sample earns, or `None` when it is within [`DEGENERATE_RATIO`].
+/// The warning one line-table sample earns, or `None` when it is below [`DEGENERATE_RATIO`].
 ///
 /// Split out from [`SourceMapper::degenerate_warning`] so the threshold and the sentence are
 /// testable on their own: no committed fixture is degenerate, so a test that only asked a mapper
@@ -560,7 +560,7 @@ impl SourceMapper {
 /// the measured one rather than the threshold, so the message says what this binary did.
 fn degenerate_message(missing_or_duplicate: usize, sampled: usize) -> Option<String> {
     let degenerate_ratio = missing_or_duplicate as f64 / sampled as f64;
-    (degenerate_ratio > DEGENERATE_RATIO).then(|| {
+    (degenerate_ratio >= DEGENERATE_RATIO).then(|| {
         format!(
             "{:.0}% of the sampled addresses in this binary map to no line or to one another \
              address already claimed, so its DWARF describes different code from the bytes that \
@@ -1222,18 +1222,26 @@ mod tests {
     }
 
     #[test]
-    fn a_sample_at_the_threshold_is_not_a_degenerate_binary() {
-        // The silent band includes the threshold itself: a binary that still answers one sample
-        // in ten is degraded, not wrong, and interrupting a run over it is how warnings get
-        // ignored.
-        assert_eq!(degenerate_message(9, 10), None, "exactly 90% is inside");
-        assert_eq!(degenerate_message(90, 100), None);
+    fn a_sample_below_the_threshold_is_not_a_degenerate_binary() {
+        assert_eq!(degenerate_message(89, 100), None, "below 90% is inside");
         assert_eq!(degenerate_message(0, 17), None, "answers every sample");
 
         // `degenerate_sample` returns `None` rather than a zero total when there is nothing to walk,
         // so this ratio is never formed in practice — but a NaN would compare false against the
         // bound, so even an unguarded zero would answer "no warning" rather than panic.
         assert_eq!(degenerate_message(0, 0), None);
+    }
+
+    #[test]
+    fn degenerate_message_nine_of_ten_starts_at_ninety_percent() {
+        // #397: degenerate_message(9, 10) returns Some starting with
+        // "90% of the sampled addresses".
+        let message = degenerate_message(9, 10).expect("exactly 90% is degenerate");
+        assert!(
+            message.starts_with("90% of the sampled addresses"),
+            "the message should start with the measured percentage: {message}"
+        );
+        assert_eq!(degenerate_message(90, 100), Some(message.clone()));
     }
 
     #[test]
