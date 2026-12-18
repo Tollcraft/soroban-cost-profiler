@@ -931,4 +931,13 @@ mod tests {
     fn invalid_input_message_mentions_invalid_input() {
         assert!(invalid_input().to_string().contains("InvalidInput"));
     }
+
+    #[test]
+    fn val_from_word_pins_zero() {
+        let host = setup_mock_env();
+        // Word 0 is a good value (the `False` tag), so `Val` hands it back bit for bit.
+        let value = Val::from_word(&host, 0).expect("word 0 is a good value");
+        assert_eq!(value.get_payload(), from_word_payload(0).get_payload());
+        assert_eq!(value.get_payload(), 0);
+    }
 }

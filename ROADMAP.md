@@ -302,3 +302,7 @@ reads like a decision already made.
   count cannot drift again.
 - [ ] **Tree hygiene (#257):** the committed Phase-2 PR draft and the finished template script are gone,
   and the duplicated `#163` entry in Phase 3 is counted once.
+
+## Host Boundary Tests
+
+- [x] **`Val::from_word` at zero (#339):** `val_from_word_pins_zero` (`src/host.rs`) pins that word `0` comes back with its payload untouched; checked with `cargo test --workspace`.
