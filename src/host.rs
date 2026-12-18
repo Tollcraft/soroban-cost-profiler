@@ -940,4 +940,16 @@ mod tests {
         assert_eq!(value.get_payload(), from_word_payload(0).get_payload());
         assert_eq!(value.get_payload(), 0);
     }
+
+    #[test]
+    fn bool_write_pins_true_word() {
+        let mut out = [WasmVal::I64(-1)];
+        Val::from_bool(true)
+            .write(&mut out)
+            .expect("writing a bool cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, to_word(Val::from_bool(true).to_val()));
+    }
 }

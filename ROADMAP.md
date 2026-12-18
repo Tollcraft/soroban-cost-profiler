@@ -306,3 +306,4 @@ reads like a decision already made.
 ## Host Boundary Tests
 
 - [x] **`Val::from_word` at zero (#339):** `val_from_word_pins_zero` (`src/host.rs`) pins that word `0` comes back with its payload untouched; checked with `cargo test --workspace`.
+- [x] **`Bool` result write (#340):** `bool_write_pins_true_word` (`src/host.rs`) pins the word written for `Val::from_bool(true)`; checked with `cargo test --workspace`.
