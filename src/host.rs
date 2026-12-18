@@ -931,4 +931,9 @@ mod tests {
     fn invalid_input_message_mentions_invalid_input() {
         assert!(invalid_input().to_string().contains("InvalidInput"));
     }
+
+    #[test]
+    fn from_word_payload_round_trips_through_to_word() {
+        assert_eq!(to_word(from_word_payload(11)), 11_i64);
+    }
 }

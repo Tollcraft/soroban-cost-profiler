@@ -1380,4 +1380,9 @@ mod tests {
             "closure_probe::outer::[closure#0]"
         );
     }
+
+    #[test]
+    fn closure_marker_pins_bare_closure_segment() {
+        assert_eq!(closure_marker("closure"), Some("[closure]".to_string()));
+    }
 }
