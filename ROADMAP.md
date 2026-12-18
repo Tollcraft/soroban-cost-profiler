@@ -307,3 +307,4 @@ reads like a decision already made.
 
 - [x] **`Val::from_word` at zero (#339):** `val_from_word_pins_zero` (`src/host.rs`) pins that word `0` comes back with its payload untouched; checked with `cargo test --workspace`.
 - [x] **`Bool` result write (#340):** `bool_write_pins_true_word` (`src/host.rs`) pins the word written for `Val::from_bool(true)`; checked with `cargo test --workspace`.
+- [x] **`HostRet::HAS_RESULT` (#341):** `has_result_pins_val_true_and_void_false` (`src/host.rs`) pins `true` for `Val` and `false` for `Void`; checked with `cargo test --workspace`.

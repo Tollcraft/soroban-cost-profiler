@@ -952,4 +952,12 @@ mod tests {
         };
         assert_eq!(raw, to_word(Val::from_bool(true).to_val()));
     }
+
+    #[test]
+    fn has_result_pins_val_true_and_void_false() {
+        assert_eq!(
+            (<Val as HostRet>::HAS_RESULT, <Void as HostRet>::HAS_RESULT),
+            (true, false)
+        );
+    }
 }
