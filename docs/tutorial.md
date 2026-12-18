@@ -365,7 +365,91 @@ counted in the tally line, so an empty table cannot be mistaken for a broken one
 `0` — bad news is still an answer. One thing to watch: a `.folded` file records no metric of its own, so both
 sides of a `compare` have to come from runs that agreed on `--metric` already. Nothing can check that for you.
 
-## 8. Where to go next
+## 8. Run against a ledger snapshot
+
+A contract that reads ledger info (sequence number, timestamp, network) needs a
+snapshot. Step 6 showed the short version; this section adds the refusal you
+meet when the snapshot names another protocol.
+
+The example uses the same 55-byte `reads_ledger.wasm` from step 6. If you do
+not have it, write it from the repository root:
+
+```sh
+python3 -c 'import pathlib; pathlib.Path("reads_ledger.wasm").write_bytes(bytes.fromhex("0061736d010000000105016000017e020701017801330000030201000711010d726561645f73657175656e636500010a0601040010000b"))'
+```
+
+Run it with the committed snapshot. The no-debug warning that stderr prints
+above the summary is elided here:
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state fixtures/state/ledger.json --output mocked.folded
+no function recorded any exclusive cost (cpu)
+$ echo $?
+0
+$ cat mocked.folded
+wasm[0] 0
+wasm[0];host[0] 0
+```
+
+The snapshot supplies sequence `500` and timestamp `1700000000`, and the run
+exits `0`. A snapshot can come from `soroban ledger json` or from
+`Env::to_ledger_snapshot_file` in an integration test.
+
+The snapshot's `protocol_version` must equal the protocol of the host this
+binary implements — `28` for this build. Change it to `29` and the run is
+refused before the contract is read:
+
+```sh
+sed 's/"protocol_version": 28/"protocol_version": 29/' fixtures/state/ledger.json > ledger29.json
+```
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state ledger29.json --output out.folded
+error: ledger29.json declares protocol 29 and this profiler's host implements 28. Cost tables differ between protocols, so a snapshot from another protocol is refused rather than silently re-stamped; set `protocol_version` to 28 only when the ledger really is that protocol.
+$ echo $?
+1
+$ ls out.folded
+ls: out.folded: No such file or directory
+```
+
+Exit `1` means the command could not run as asked. No `.folded` file is
+written, because pricing a protocol-29 contract with protocol-28 cost tables
+would report the wrong numbers under the given ledger. The host protocol and
+the live-network gap are measured in
+[spikes/03_protocol_parity.md](spikes/03_protocol_parity.md).
+
+## 9. When a contract traps
+
+Take the same `reads_ledger.wasm` and remove `--state`. The contract calls
+`get_ledger_sequence`, the host has no ledger, and the call traps. The
+no-debug warning is elided above the error:
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --output blank.folded
+error: 'read_sequence' trapped: host function 'x.3' failed: HostError: Error(Context, InternalError)
+DebugInfo not available
+. The partial trace up to the trap is in blank.folded, and its costs are incomplete because the call never returned.
+$ echo $?
+1
+$ cat blank.folded
+wasm[0] 0
+wasm[0];host[0] 0
+```
+
+Two things happen on a trap:
+
+* The trace collected up to the trap is still written (`blank.folded` above).
+  Its costs are incomplete because the call never returned, so read it as what
+  ran before the failure.
+* The exit code is `1`: a contract that trapped did not finish the run you
+  asked for. This is the same exit code as a refused input; the `error:` text
+  tells the two apart.
+
+`-q` does not hide the error, and `--output -` still writes the partial trace to
+stdout and says so on stderr. [troubleshooting.md](troubleshooting.md) lists the
+trap messages symptom by symptom.
+
+## 10. Where to go next
 
 * A message you do not recognise, or a run whose output looks wrong:
   [docs/troubleshooting.md](troubleshooting.md) — every string this tool writes, symptom first.

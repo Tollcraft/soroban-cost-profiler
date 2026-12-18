@@ -1,6 +1,6 @@
 <div align="center">
   <h1>soroban-cost-profiler</h1>
-  <p><strong>Visual flamegraphs and execution tracing for Soroban smart contracts</strong></p>
+  <p><strong>Collapsed-stack execution profiles for Soroban smart contracts</strong></p>
   <p>
     <img src="https://img.shields.io/github/actions/workflow/status/Tollcraft/soroban-cost-profiler/ci.yml?branch=main" alt="CI Status" />
     <a href="https://scorecard.dev/viewer/?uri=github.com/Tollcraft/soroban-cost-profiler"><img src="https://api.scorecard.dev/projects/github.com/Tollcraft/soroban-cost-profiler/badge" alt="OpenSSF Scorecard" /></a>
@@ -14,7 +14,7 @@
 
 > Part of the **[`Tollcraft`](https://github.com/Tollcraft)** initiative.
 
-`soroban-cost-profiler` is Tier 3 of the Tollcraft cost-awareness pipeline. When `soroban-budget-assert` fails your CI because your contract used too many CPU instructions, the Cost Profiler traces your WASM execution and tells you exactly where those instructions were spent.
+`soroban-cost-profiler` is Tier 3 of the Tollcraft cost-awareness pipeline. When `soroban-budget-assert` fails your CI because your contract used too many CPU instructions, the Cost Profiler traces your WASM execution and writes a collapsed-stack profile you can open in an external flamegraph viewer.
 
 ## The Problem
 
@@ -22,11 +22,11 @@ Testing tools can tell you that `my_expensive_function()` consumed 8,000,000 CPU
 
 ## Features
 
-`soroban-cost-profiler` traces the execution of your WebAssembly (WASM) smart contract instruction-by-instruction. It maps the runtime execution cost back to your Rust source code and generates visual flamegraphs, making it trivial to spot the bottlenecks in your logic.
+`soroban-cost-profiler` runs your compiled WebAssembly (WASM) smart contract and records one trace event per call boundary. It maps WASM addresses back to your Rust source code and writes the result as `.folded`, `.json` or `.raw` text that external viewers such as `speedscope.app` or `flamegraph.pl` can render. No picture is drawn by this CLI, and the counts are boundary counts, not instructions — see [Limitations](#limitations).
 
-* **Execution Tracing:** Hooks into the Soroban environment's WASM execution engine during local testing to count CPU instructions.
-* **Source Mapping:** Parses DWARF debug information embedded in the compiled Soroban WASM binary to map WASM instruction offsets back to human-readable Rust source code.
-* **Format Compatibility:** Generates output in standard profiling formats (e.g., collapsed stack format) for consumption by tools like Speedscope.
+* **Execution Tracing:** Hooks into the Soroban environment's WASM execution engine during local testing to record call boundaries and host-function cost deltas.
+* **Source Mapping:** Parses DWARF debug information embedded in the compiled Soroban WASM binary to map WASM addresses back to human-readable Rust source code.
+* **Format Compatibility:** Writes standard profiling text (collapsed stacks, JSON or raw events) for consumption by tools like Speedscope or `flamegraph.pl`.
 
 ## Limitations and accuracy
 
@@ -43,7 +43,7 @@ Testing tools can tell you that `my_expensive_function()` consumed 8,000,000 CPU
 
 1.  **Linter (`soroban-cost-linter`):** Runs at compile-time (or via `cargo check`). Catches obvious, static structural flaws.
 2.  **Assert (`soroban-budget-assert`):** Runs at test-time. Simulates your cleanly-linted code against the network to measure actual execution costs based on real runtime inputs.
-3.  **Profiler (`soroban-cost-profiler`):** Runs when a budget assertion fails, generating visual flamegraphs to diagnose exactly where the budget was spent.
+3.  **Profiler (`soroban-cost-profiler`):** Runs when a budget assertion fails and writes a collapsed-stack profile to show where the budget was spent, which you open in an external viewer.
 
 ## Getting Started
 

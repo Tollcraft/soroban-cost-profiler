@@ -839,4 +839,96 @@ mod tests {
         }
         assert!(ContractTtlExtension::from_word(&host, 9).is_err());
     }
+
+    #[test]
+    fn contract_ttl_extension_from_word_pins_code_variant() {
+        let host = setup_mock_env();
+        assert_eq!(
+            ContractTtlExtension::from_word(&host, 2).expect("variant 2 is Code"),
+            ContractTtlExtension::Code
+        );
+    }
+
+    #[test]
+    fn storage_type_from_word_pins_persistent_variant() {
+        let host = setup_mock_env();
+        assert_eq!(
+            StorageType::from_word(&host, 1).expect("variant 1 is Persistent"),
+            StorageType::Persistent
+        );
+    }
+
+    #[test]
+    fn contract_ttl_extension_write_pins_instance_variant() {
+        let mut out = [WasmVal::I64(-1)];
+        ContractTtlExtension::Instance
+            .write(&mut out)
+            .expect("writing a variant cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, 1);
+    }
+
+    #[test]
+    fn storage_type_write_pins_temporary_variant() {
+        let mut out = [WasmVal::I64(-1)];
+        StorageType::Temporary
+            .write(&mut out)
+            .expect("writing a variant cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, 0);
+    }
+
+    #[test]
+    fn u64_from_word_pins_max_value() {
+        let host = setup_mock_env();
+        assert_eq!(
+            u64::from_word(&host, u64::MAX as i64).expect("all bits are valid u64"),
+            u64::MAX
+        );
+    }
+
+    #[test]
+    fn u64_write_pins_zero() {
+        let mut out = [WasmVal::I64(-1)];
+        0u64.write(&mut out).expect("writing u64 cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, 0);
+    }
+
+    #[test]
+    fn i64_from_word_pins_negative_value() {
+        let host = setup_mock_env();
+        assert_eq!(i64::from_word(&host, -5).expect("i64 takes any word"), -5);
+    }
+
+    #[test]
+    fn i64_write_pins_min_value() {
+        let mut out = [WasmVal::I64(0)];
+        i64::MIN.write(&mut out).expect("writing i64 cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("results are written as i64")
+        };
+        assert_eq!(raw, i64::MIN);
+    }
+
+    #[test]
+    fn void_write_leaves_output_unchanged() {
+        let mut out = [WasmVal::I64(42)];
+        Val::VOID.write(&mut out).expect("writing void cannot fail");
+        let WasmVal::I64(raw) = out[0] else {
+            panic!("output must remain i64")
+        };
+        assert_eq!(raw, 42);
+    }
+
+    #[test]
+    fn invalid_input_message_mentions_invalid_input() {
+        assert!(invalid_input().to_string().contains("InvalidInput"));
+    }
 }

@@ -4,7 +4,7 @@ Welcome! If you are an AI coding assistant (like Claude, Gemini, or ChatGPT) wor
 
 ## 🎯 Repository Context
 This repository (`soroban-cost-profiler`) is **Tier 3** of the Tollcraft cost-awareness pipeline for Stellar's Soroban smart contracts. 
-* **Goal:** Generate execution traces and flamegraphs from compiled WASM contracts.
+* **Goal:** Generate execution traces and collapsed-stack profiles from compiled WASM contracts, for viewing in external flamegraph tools.
 * **Architecture:** Read `ARCHITECTURE_ESSENTIALS.md` for a 60-second primer on the pipeline.
 
 ## ⚠️ Critical Rules (MVP Constraints)

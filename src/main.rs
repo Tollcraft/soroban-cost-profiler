@@ -2266,4 +2266,17 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn load_source_mapper_returns_unmapped_for_non_wasm() {
+        let mapper = load_source_mapper(b"not wasm");
+        assert!(!mapper.has_debug_info());
+        assert!(!mapper.names_functions());
+    }
+
+    #[test]
+    fn empty_aggregation_pins_unsymbolized_frame() {
+        let tree = initialize_aggregator().aggregate(Vec::new(), &SourceMapper::unmapped());
+        assert_eq!(tree.frame.function_name, "unsymbolized");
+    }
 }

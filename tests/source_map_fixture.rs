@@ -248,17 +248,18 @@ fn a_prologue_names_a_function_without_a_line_and_a_folded_loop_keeps_the_functi
 }
 
 /// The 622 KB Soroban build is what a user actually profiles, and the only artifact here with real
-/// inlined-dependency frames. It stays out of git — CI builds it in a job whose files the test job
-/// cannot read — so this case is `#[ignore]`d rather than quietly skipping when the file is absent:
-/// a check that silently does not run is worse than one that is plainly outside the suite.
+/// inlined-dependency frames. It stays out of git — CI builds it in `build-fixture` and downloads
+/// it before this job runs it with `--ignored` — so this case is `#[ignore]`d rather than quietly
+/// skipping when the file is absent: a check that silently does not run is worse than one that is
+/// plainly outside the suite.
 ///
-/// Run it after `fixtures/build.sh`:
+/// CI runs this after `fixtures/build.sh`; run it locally after `fixtures/build.sh`:
 ///
 /// ```sh
 /// cargo test --test source_map_fixture -- --ignored
 /// ```
 #[test]
-#[ignore = "requires fixtures/build.sh; the 622 KB artifact is not in git"]
+#[ignore = "requires fixtures/build.sh; CI runs this after fixtures/build.sh"]
 fn the_real_soroban_build_resolves_contract_lines() {
     let bytes = std::fs::read(REAL_BUILD)
         .unwrap_or_else(|error| panic!("reading {REAL_BUILD}: {error} — run fixtures/build.sh"));

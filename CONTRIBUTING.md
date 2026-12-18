@@ -68,6 +68,7 @@ they are quick, and the first failure is the cheapest to fix:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 ```
 
 | Gate | What it catches | Notes |
@@ -75,6 +76,7 @@ cargo test --workspace
 | `cargo fmt --all -- --check` | formatting | `cargo fmt --all` is the fix; the `--check` form is what CI runs. |
 | `cargo clippy --workspace --all-targets -- -D warnings` | lints in `src/`, `tests/`, `benches/` and fixtures | `--all-targets` means an unused `mut` in a test you just added reddens the job, and `-D warnings` makes every lint a failure. |
 | `cargo test --workspace` | unit, integration, process-level CLI tests, **and doc-tests** | Code blocks inside `///` comments are compiled and run, so a doc example that drifts from the API fails here rather than in review. |
+| `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` | unresolved intra-doc links and other rustdoc warnings | `.github/workflows/docs.yml` runs this gate on every push and pull request. |
 
 The second job, `Build Fixture`, runs `fixtures/build.sh` with the `wasm32-unknown-unknown` target. Nothing
 else notices a fixture that stopped building, so that job is the guard.

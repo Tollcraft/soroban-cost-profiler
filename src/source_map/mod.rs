@@ -337,7 +337,7 @@ impl SourceMapper {
 
     /// Whether this mapper can name functions at all, from DWARF or from the `name` section (#157).
     ///
-    /// Beside [`has_debug_info`] this separates the two degradations a user can hit, which need
+    /// Beside [`SourceMapper::has_debug_info`] this separates the two degradations a user can hit, which need
     /// different sentences: a binary with a `name` section but no line tables produces frames that
     /// name the right functions and nothing else, while one with neither produces frames named only
     /// by address.
@@ -348,7 +348,7 @@ impl SourceMapper {
     /// What this mapper detected about its own quality, for the CLI to print (#186).
     ///
     /// `None` means "nothing to report", not "nothing is wrong" — the degradations that are a
-    /// missing build flag are visible from [`has_debug_info`] and [`names_functions`] instead, and
+    /// missing build flag are visible from [`SourceMapper::has_debug_info`] and [`SourceMapper::names_functions`] instead, and
     /// this one is only measurable after the DWARF loaded.
     pub fn warning(&self) -> Option<&str> {
         self.warning.as_deref()
@@ -1289,5 +1289,95 @@ mod tests {
         let named = SourceMapper::new(NO_DEBUG_PROBE).expect("the stripped fixture");
         assert_eq!(named.degenerate_sample(), None);
         assert_eq!(SourceMapper::unmapped().degenerate_sample(), None);
+    }
+
+    #[test]
+    fn source_mapper_new_pins_not_wasm_error() {
+        assert_eq!(
+            SourceMapper::new(b"not wasm").err(),
+            Some(SourceMapError::NotWasm)
+        );
+    }
+
+    #[test]
+    fn degenerate_warning_is_none_for_dwarf_probe() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("dwarf probe");
+        assert_eq!(mapper.degenerate_warning(), None);
+    }
+
+    #[test]
+    fn unmapped_mapper_pins_all_empty_properties() {
+        let mapper = SourceMapper::unmapped();
+        assert!(!mapper.has_debug_info());
+        assert!(!mapper.names_functions());
+        assert_eq!(mapper.warning(), None);
+        assert!(mapper.resolve(0).is_empty());
+    }
+
+    // #394: resolve_from_name_section(3) on the no-debug fixture mapper returns one named frame
+    // with no line number, because the `name` section has no line tables to read.
+    #[test]
+    fn resolve_from_name_section_pins_the_no_debug_boundary_at_3() {
+        let mapper = SourceMapper::new(NO_DEBUG_PROBE).expect("the stripped fixture");
+        let stack = mapper.resolve_from_name_section(3);
+
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack[0].function_name, "caller_of_heavy");
+        assert_eq!(stack[0].line_number, None);
+    }
+
+    // #395: code_map() is None for an unmapped mapper and Some for a mapper built from the DWARF
+    // fixture, which carries a code section.
+    #[test]
+    fn code_map_pins_none_for_unmapped_and_some_for_dwarf_probe() {
+        assert!(SourceMapper::unmapped().code_map().is_none());
+
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("the fixture carries DWARF");
+        assert!(mapper.code_map().is_some());
+    }
+
+    // #396: resolve_file_offset(114) on the dwarf_probe mapper resolves to caller_of_heavy at
+    // line 39, while offset 110 sits before the code section and resolves to nothing.
+    #[test]
+    fn resolve_file_offset_pins_the_dwarf_probe_boundary() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("the fixture carries DWARF");
+
+        let stack = mapper.resolve_file_offset(114);
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack[0].function_name, "caller_of_heavy");
+        assert_eq!(stack[0].line_number, Some(39));
+        assert!(mapper.resolve_file_offset(110).is_empty());
+    }
+
+    #[test]
+    fn has_debug_info_is_false_for_unmapped_and_true_for_dwarf_probe() {
+        assert!(!SourceMapper::unmapped().has_debug_info());
+        let mapped = SourceMapper::new(DWARF_PROBE).expect("dwarf probe");
+        assert!(mapped.has_debug_info());
+    }
+
+    #[test]
+    fn names_functions_is_false_for_unmapped_and_true_for_no_debug_probe() {
+        assert!(!SourceMapper::unmapped().names_functions());
+        let named = SourceMapper::new(NO_DEBUG_PROBE).expect("no-debug probe");
+        assert!(named.names_functions());
+    }
+
+    #[test]
+    fn unmapped_warning_is_none() {
+        assert_eq!(SourceMapper::unmapped().warning(), None);
+    }
+
+    #[test]
+    fn unmapped_resolve_zero_is_empty() {
+        assert!(SourceMapper::unmapped().resolve(0).is_empty());
+    }
+
+    #[test]
+    fn collapse_closures_pins_indexed_closure_marker() {
+        assert_eq!(
+            collapse_closures("closure_probe::outer::{closure#0}"),
+            "closure_probe::outer::[closure#0]"
+        );
     }
 }

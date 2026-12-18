@@ -9,8 +9,7 @@
   * `wasmi` (the WASM interpreter used by Soroban; we will need to inject an execution tracer/metering hook here to count instructions).
 * **Source Mapping:**
   * `gimli` or `addr2line`: To parse DWARF debug data (`.debug_line`, `.debug_info`) from the WASM binary and translate raw WASM Program Counters (PC) to Rust source file and line numbers.
-* **Flamegraph Generation:**
-  * `inferno`: A Rust port of Brendan Gregg's FlameGraph tools. Used to fold stacks and generate SVG flamegraphs directly from the CLI.
+* **Flamegraph Rendering:** Not a dependency of this CLI. The output is `.folded`, `.json` or `.raw` text; external tools such as `speedscope.app`, `flamegraph.pl` or `inferno` can read the folded stacks and render a picture.
 
 ---
 
@@ -38,8 +37,8 @@ The profiler is designed as a pipeline that takes a WASM binary and a test scena
    * Aggregates inclusive and exclusive costs for every node in the call tree.
    
 5. **Output Formatter (`src/formatter.rs`)**
-   * Walks the aggregated call tree and formats it into a "collapsed stack" string.
-   * Passes the collapsed stack to `inferno` to generate the final `profile.svg`.
+   * Walks the aggregated call tree and formats it into a `.folded` collapsed-stack file, a `.json` document or the `.raw` event stream.
+   * Writes no image. A user who wants a picture hands the `.folded` file to an external renderer such as `speedscope.app`, `flamegraph.pl` or `inferno`.
 
 ---
 
@@ -98,7 +97,7 @@ pub struct CallStackNode {
    * On `Step`, it adds `cpu_cost` to the current frame's `exclusive_cpu`.
    * On `Return`, it pops the frame, adding its totals to its parent's `inclusive_cpu`.
 6. **Resolve:** The Aggregator resolves all recorded WASM PCs to `SourceFrame`s using the Source Mapper.
-7. **Render:** The Aggregator produces folded stacks (e.g., `main;swap;calculate_fee 5000`) and passes them to `inferno` to create `flamegraph.svg`.
+7. **Format:** The Formatter writes the folded stacks (e.g., `main;swap;calculate_fee 5000`) to `profile.folded` (or the chosen `.json`/`.raw` form). Rendering to SVG is left to external tools such as `flamegraph.pl` or `inferno`; this CLI bundles no renderer.
 
 ---
 
