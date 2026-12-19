@@ -320,3 +320,12 @@ reads like a decision already made.
 - [x] **#366:** Pin `I32`, `I64` and `FuncRef` names to `i32`, `i64` and `funcref` in `parameter_type_names_match_wasm_spelling`.
 - [x] **#367:** Pin empty, singular and plural parameter descriptions in `parameter_descriptions_cover_empty_singular_and_plural`.
 - [x] **#368:** Pin missing `i64` arguments to `Failure::Input` containing `--args gave no values` in `missing_target_argument_is_an_input_failure_with_actionable_text`.
+
+## Dependency policy gate (#280)
+
+- [x] **cargo-deny advisory, license and source policy (#280):** `deny.toml` plus a pinned,
+  checksum-verified cargo-deny 0.22.3 CI job (`.github/workflows/cargo-deny.yml`) fail on new
+  RustSec advisories, license violations and unknown sources, complementing `malware-scan.yml`'s
+  known-malicious-only gate; the vendored `ed25519-dalek` patch and the three pre-existing advisories
+  (RUSTSEC-2026-0387, RUSTSEC-2026-0620, RUSTSEC-2024-0436) are documented in `deny.toml` with revisit paths via #262.
+  Checked with `cargo deny check` (advisories, bans, licenses, sources all ok) on the current lockfile.
