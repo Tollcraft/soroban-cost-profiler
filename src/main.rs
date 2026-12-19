@@ -2227,6 +2227,20 @@ mod tests {
         assert_eq!(log_level(true, 0), LevelFilter::ERROR);
     }
 
+    /// #375: the three cases the issue names, written out one by one: the default a plain run gets,
+    /// one notch in the middle of the ladder, and `--quiet` beside a verbosity count.
+    ///
+    /// The table test above walks every notch; this one is the readable statement of the cases a
+    /// reviewer checks against `log_level`. The last is the one the table never reaches: clap
+    /// refuses `-v --quiet` together, but `log_level` takes plain values and a `Cli` built in code
+    /// can carry both, so the quiet answer wins and that is pinned rather than implied.
+    #[test]
+    fn log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose() {
+        assert_eq!(log_level(false, 0), LevelFilter::WARN);
+        assert_eq!(log_level(false, 2), LevelFilter::DEBUG);
+        assert_eq!(log_level(true, 3), LevelFilter::ERROR);
+    }
+
     /// `-v --quiet` states two intentions about output at once, and clap refuses rather than
     /// picking: a tool that silently won the argument would leave the user reading a transcript
     /// that their own command line did not ask for. Same rule as `--wasm` beside `compare`.
