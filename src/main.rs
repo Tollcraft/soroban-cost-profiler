@@ -2100,6 +2100,30 @@ mod tests {
         assert!(error.contains("nope.folded"), "{error}");
     }
 
+    /// #370: `profile` on a `Cli` with no `--wasm` is an input failure that names the flag, and it
+    /// fails before anything is written.
+    ///
+    /// Unreachable from a real command line (`subcommand_negates_reqs` keeps `--wasm` required), but
+    /// `Cli` is public and the stage tests call `profile` directly, so the answer is pinned.
+    #[test]
+    fn profile_without_a_wasm_path_is_an_input_failure_naming_the_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("out.folded");
+        let cli = Cli {
+            wasm: None,
+            ..cli(output.clone(), fixture(), "caller_of_heavy")
+        };
+
+        match profile(&cli) {
+            Err(Failure::Input(message)) => assert!(
+                message.starts_with("--wasm is required"),
+                "the failure must lead with the flag, got: {message}"
+            ),
+            other => panic!("expected Err(Failure::Input(..)), got {other:?}"),
+        }
+        assert!(!output.exists(), "a refused run must not leave an artifact");
+    }
+
     /// `--wasm` beside `compare` states two intentions at once, and whichever answer the tool picked
     /// it would pick silently: the files are what was asked about, the contract is what was named.
     /// Refused rather than guessed, and still an input error — it is the command line to fix.
