@@ -1393,4 +1393,10 @@ mod tests {
     fn closure_marker_pins_bare_closure_segment() {
         assert_eq!(closure_marker("closure"), Some("[closure]".to_string()));
     }
+
+    // #399: group_len("{{closure}}") is Some(11), the brace group including both braces.
+    #[test]
+    fn group_len_pins_double_brace_closure_group() {
+        assert_eq!(group_len("{{closure}}"), Some(11));
+    }
 }

@@ -805,4 +805,35 @@ mod tests {
         let frame = mapper.resolve(14).into_iter().next().expect("frame at 14");
         assert_eq!(frame.function_name, "<u64>::wrapping_add");
     }
+
+    // #380: resolve_dwarf(&context, 14) names the inlined frame and returns two frames.
+    #[test]
+    fn resolve_dwarf_pins_wrapping_add_stack_at_14() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("fixture DWARF");
+        let context = mapper.context.as_ref().expect("fixture has DWARF");
+        let stack = mapper.resolve_dwarf(context, 14);
+        assert_eq!(stack.len(), 2);
+        assert_eq!(stack[0].function_name, "<u64>::wrapping_add");
+    }
+
+    // #381: CodeMap::parse(&[0x01, 0x00], 0) has one body 2..2; parse(&[], 0) is None.
+    #[test]
+    fn code_map_parse_pins_empty_body_and_empty_payload() {
+        let map = CodeMap::parse(&[0x01, 0x00], 0).expect("one zero-sized body is valid");
+        assert_eq!(map.bodies(), &[2..2]);
+        assert_eq!(CodeMap::parse(&[], 0), None);
+    }
+
+    // #384: function_at on touching bodies 0..5 and 5..10 gives Some(0), Some(1), None.
+    #[test]
+    fn function_at_pins_touching_body_boundaries() {
+        let map = CodeMap {
+            base: 0,
+            len: 10,
+            bodies: vec![0..5, 5..10],
+        };
+        assert_eq!(map.function_at(0), Some(0));
+        assert_eq!(map.function_at(5), Some(1));
+        assert_eq!(map.function_at(10), None);
+    }
 }

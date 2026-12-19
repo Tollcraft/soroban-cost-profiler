@@ -3,6 +3,7 @@
 > **⚠️ CRITICAL RULE:** This document MUST be updated whenever a contribution is made to the repository. If you finish a task, check it off here and update the progress.
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
+- [x] Pin source-map boundary tests for `group_len`, `function_at`, `CodeMap::parse` and `resolve_dwarf` (#380, #381, #384, #399).
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.
