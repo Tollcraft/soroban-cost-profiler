@@ -313,3 +313,4 @@ reads like a decision already made.
 - [x] **`Bool` result write (#340):** `bool_write_pins_true_word` (`src/host.rs`) pins the word written for `Val::from_bool(true)`; checked with `cargo test --workspace`.
 - [x] **`HostRet::HAS_RESULT` (#341):** `has_result_pins_val_true_and_void_false` (`src/host.rs`) pins `true` for `Val` and `false` for `Void`; checked with `cargo test --workspace`.
 - [x] **Result writes (#342):** `contract_ttl_extension_write_pins_code_variant` and `val_write_pins_tagged_word` (`src/host.rs`) pin the words written for `ContractTtlExtension::Code` and a tagged `Val`; checked with `cargo test --workspace`.
+- [x] **`degenerate_sample` on the probe (#379):** `degenerate_sample_on_the_dwarf_probe_counts_17_samples_and_7_repeats` (`src/source_map/dwarf.rs`) pins `Some((7, 17))` for `fixtures/dwarf_probe`, with a positive sample count; checked with `cargo test --workspace`.
