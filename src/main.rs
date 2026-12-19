@@ -2316,4 +2316,38 @@ mod tests {
         let tree = initialize_aggregator().aggregate(Vec::new(), &SourceMapper::unmapped());
         assert_eq!(tree.frame.function_name, "unsymbolized");
     }
+
+    #[test]
+    fn input_failure_message_has_no_error_prefix() {
+        assert_eq!(Failure::Input("bad args".into()).message(), "bad args");
+    }
+
+    #[test]
+    fn parameter_type_names_match_wasm_spelling() {
+        assert_eq!(val_type_name(&ValType::I32), "i32");
+        assert_eq!(val_type_name(&ValType::I64), "i64");
+        assert_eq!(val_type_name(&ValType::FuncRef), "funcref");
+    }
+
+    #[test]
+    fn parameter_descriptions_cover_empty_singular_and_plural() {
+        assert_eq!(describe_parameters(&[]), "no arguments");
+        assert_eq!(describe_parameters(&[ValType::I64]), "1 argument (i64)");
+        assert_eq!(
+            describe_parameters(&[ValType::I64, ValType::I32]),
+            "2 arguments (i64, i32)"
+        );
+    }
+
+    #[test]
+    fn missing_target_argument_is_an_input_failure_with_actionable_text() {
+        let result = check_target_arguments("f", &[ValType::I64], &[]);
+        match result {
+            Err(Failure::Input(message)) => assert!(
+                message.contains("--args gave no values"),
+                "unexpected input failure: {message}"
+            ),
+            other => panic!("expected an input failure for missing arguments, got {other:?}"),
+        }
+    }
 }
