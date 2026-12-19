@@ -393,6 +393,26 @@ mod tests {
         });
     }
 
+    /// #379: `degenerate_sample` on the committed `dwarf_probe` build is `Some((missing_or_duplicate,
+    /// sampled))` with a positive `sampled`, and the pair is the one this fixture's line tables give.
+    ///
+    /// The fixture's three function bodies are 14, 139 and 7 bytes; sampling every tenth address is
+    /// `2 + 14 + 1 = 17` addresses, and 7 of them repeat a line an earlier sample already claimed (a
+    /// loop body spans only a few source lines), so nothing is missing. The same pair is also checked
+    /// from the facade in `source_map/mod.rs`; this is the test beside the function that computes it.
+    #[test]
+    fn degenerate_sample_on_the_dwarf_probe_counts_17_samples_and_7_repeats() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("the fixture carries DWARF");
+
+        let sample = mapper.degenerate_sample();
+
+        assert!(
+            matches!(sample, Some((_, sampled)) if sampled > 0),
+            "a binary with code and DWARF has something to sample, got {sample:?}"
+        );
+        assert_eq!(sample, Some((7, 17)));
+    }
+
     #[test]
     fn unreadable_dwarf_is_reported_rather_than_panicking() {
         // Present-but-nonsense sections: `gimli` rejects them, and Phase 5's CLI needs that to be
