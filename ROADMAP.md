@@ -288,10 +288,10 @@ work so six contributions cannot collide on it: each issue ticks its own line an
 file. The wording names the result, not the plan, because an unchecked box that describes an approach
 reads like a decision already made.
 
-- [ ] **Fuel-bounded execution (#252):** `--instruction-limit <N>` stops a contract that spins inside one
+- [x] **Fuel-bounded execution (#252):** `--instruction-limit <N>` stops a contract that spins inside one
   function body by running the store on a finite fuel budget instead of `u64::MAX`, keeps the partial
   trace, and exits `1` — `PRD.md` §8's infinite-loop requirement, met without an engine instruction hook.
-- [ ] **Fuel-delta segment costing (#253):** the wasm between two host-call boundaries is costed from
+- [x] **Fuel-delta segment costing (#253):** the wasm between two host-call boundaries is costed from
   `Caller::get_fuel` deltas read at the host bindings rather than the synthetic unit step, so
   `exclusive_cpu` is a number the engine produced; `ProfilerState::last_fuel` is populated or deleted.
 - [x] **CI runs the real-contract cases (#254):** `build-and-test` consumes `build-fixture`'s artifact, so
