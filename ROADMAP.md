@@ -313,3 +313,4 @@ reads like a decision already made.
 - [x] **`Bool` result write (#340):** `bool_write_pins_true_word` (`src/host.rs`) pins the word written for `Val::from_bool(true)`; checked with `cargo test --workspace`.
 - [x] **`HostRet::HAS_RESULT` (#341):** `has_result_pins_val_true_and_void_false` (`src/host.rs`) pins `true` for `Val` and `false` for `Void`; checked with `cargo test --workspace`.
 - [x] **Result writes (#342):** `contract_ttl_extension_write_pins_code_variant` and `val_write_pins_tagged_word` (`src/host.rs`) pin the words written for `ContractTtlExtension::Code` and a tagged `Val`; checked with `cargo test --workspace`.
+- [x] **`ledger_host` without `--state` (#369):** `ledger_host_without_state_is_the_blank_mock_ledger` (`src/main.rs`) pins that a `Cli` whose `state` is `None` returns `Ok` with the blank mock ledger host, whose ledger-sequence read is refused with the same status as `Host::default()`'s; checked with `cargo test --workspace`.
