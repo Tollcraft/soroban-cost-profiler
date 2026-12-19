@@ -320,3 +320,10 @@ reads like a decision already made.
 - [x] **#366:** Pin `I32`, `I64` and `FuncRef` names to `i32`, `i64` and `funcref` in `parameter_type_names_match_wasm_spelling`.
 - [x] **#367:** Pin empty, singular and plural parameter descriptions in `parameter_descriptions_cover_empty_singular_and_plural`.
 - [x] **#368:** Pin missing `i64` arguments to `Failure::Input` containing `--args gave no values` in `missing_target_argument_is_an_input_failure_with_actionable_text`.
+
+## Aggregator boundary regression coverage (#307–#310)
+
+- [x] **#307:** Pin `charge_to` CPU saturation at `u64::MAX` with memory still added in `charge_to_saturates_cpu_at_u64_max_and_still_adds_memory`.
+- [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
+- [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
+- [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
