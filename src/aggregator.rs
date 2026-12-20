@@ -359,6 +359,14 @@ mod tests {
     }
 
     #[test]
+    fn new_aggregator_with_no_events_pins_unsymbolized_zero_frame() {
+        let frame = ProfileAggregator::new().aggregate(Vec::new(), &SourceMapper::unmapped());
+
+        assert_eq!(frame.frame.function_name, "unsymbolized");
+        assert_eq!(frame.exclusive_cpu, 0);
+    }
+
+    #[test]
     fn a_call_and_return_pair_becomes_one_frame_holding_every_step_cost() {
         let tree = aggregate(vec![
             event(1, EventType::Call, 0, 0),
