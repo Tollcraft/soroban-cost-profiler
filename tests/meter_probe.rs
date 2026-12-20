@@ -333,3 +333,75 @@ fn the_instruction_ceiling_stops_execution() {
         "execution should trap when ceiling is reached"
     );
 }
+
+/// Total CPU cost the trace carries, across every event kind.
+fn traced_cpu(events: &[TraceEvent]) -> u64 {
+    events.iter().map(|event| event.cpu_cost).sum()
+}
+
+#[test]
+fn the_wasm_cost_in_the_trace_is_the_fuel_the_run_spent() {
+    // #253: the trace's cost is the engine's own reading, not a synthetic unit per boundary. A
+    // pure-computation call reaches no host binding, so the whole run is one segment, charged when
+    // the call closes — and it must be exactly what the meter lost, neither more nor less.
+    let mut probe = Probe::with_fuel(u64::MAX);
+    let before = probe.fuel_left();
+
+    probe.call("probe").unwrap();
+    let spent = before - probe.fuel_left();
+    let events = probe.take_trace();
+
+    assert!(spent > 0, "the probe burns fuel");
+    assert_eq!(
+        traced_cpu(&events),
+        spent,
+        "the trace must carry the fuel the run spent: {events:?}"
+    );
+    let ret = events
+        .iter()
+        .find(|event| event.event_type == EventType::Return)
+        .expect("the outer call closes its frame");
+    assert_eq!(
+        ret.cpu_cost, spent,
+        "with no host binding to split it, the run's one total lands on the frame it closes"
+    );
+}
+
+#[test]
+fn an_out_of_fuel_run_is_costed_with_what_it_spent_not_a_negative_number() {
+    // If the budget runs out mid-run (#252's halt), the last segment is what the run actually
+    // spent, and the trace says so rather than wrapping or going negative. Measured: `wasmi` charges
+    // a basic block's fuel before running it and traps *without* charging when the block costs more
+    // than is left, so the meter can stop above 0 — the cost is `budget - left`, not the budget.
+    let full = probe_fuel_cost();
+    let budget = full - 1;
+    let mut probe = Probe::with_fuel(budget);
+
+    let outcome = probe.call("probe");
+    let events = probe.take_trace();
+
+    assert!(outcome.is_err(), "one unit short of a full run traps");
+    let left = probe.fuel_left();
+    assert!(
+        left < budget,
+        "the run spent some of its budget before trapping"
+    );
+    assert_eq!(
+        traced_cpu(&events),
+        budget - left,
+        "the partial trace is costed with exactly the fuel it burned: {events:?}"
+    );
+}
+
+#[test]
+fn last_fuel_is_written_by_the_run_and_left_at_the_final_reading() {
+    // `ProfilerState::last_fuel` has a producer and a consumer now (#253's "done"): whatever the
+    // constructor put there is replaced by the first reading, and after the call it holds the
+    // meter's last value, which is what the next segment of a reused store starts from.
+    let mut probe = Probe::with_fuel(1_000_000);
+    probe.store.data_mut().last_fuel = 12_345;
+
+    probe.call("probe").unwrap();
+
+    assert_eq!(probe.store.data().last_fuel, probe.fuel_left());
+}
