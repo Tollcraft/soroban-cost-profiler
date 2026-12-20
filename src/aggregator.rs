@@ -345,7 +345,7 @@ impl ProfileAggregator {
     /// one-`--fn` run produces the same tree it always has. Two or more exports are folded
     /// separately — each export's trace has its own boundary stack and cost — and each folded
     /// tree is placed beneath a frame named after its export. Those export frames are kept as
-    /// siblings under [`fold_roots`]'s synthetic `<profile>` root, so two exports that both reach
+    /// siblings under `fold_roots`'s synthetic `<profile>` root, so two exports that both reach
     /// `wasm[0]` stay distinguishable by their export name.
     pub fn aggregate_exports(
         &mut self,
