@@ -1795,6 +1795,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn parse_positive_u32_distinguishes_zero_from_invalid_input() {
+        assert_eq!(parse_positive_u32("12"), Ok(12));
+        assert_eq!(
+            parse_positive_u32("0"),
+            Err("must be greater than 0".into())
+        );
+        assert_eq!(
+            parse_positive_u32("abc"),
+            Err("`abc` is not a valid number".into())
+        );
+    }
+
     /// The parser rejects, so it must also accept: a valid rate reaches the field unchanged and an
     /// absent flag still defaults to 1000.
     #[test]
