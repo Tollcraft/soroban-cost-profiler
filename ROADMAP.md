@@ -345,3 +345,4 @@ reads like a decision already made.
 
 - [x] **#355:** Pin `symbolization_warnings` for an unmapped mapper and a build without line tables in `symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables`.
 - [x] **#358:** Pin `Destination::describe` for stdout and a file in `describe_names_stdout_and_the_file_path`.
+- [x] **#359:** Pin `Destination::located` for stdout and a file in `located_says_on_stdout_or_in_the_file`.

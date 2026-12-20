@@ -2661,4 +2661,11 @@ mod tests {
         let file = Destination::File(PathBuf::from("/tmp/a.folded"));
         assert_eq!(file.describe(), "/tmp/a.folded");
     }
+
+    #[test]
+    fn located_says_on_stdout_or_in_the_file() {
+        assert_eq!(Destination::Stdout.located(), "on stdout");
+        let file = Destination::File(PathBuf::from("/tmp/a.folded"));
+        assert_eq!(file.located(), "in /tmp/a.folded");
+    }
 }
