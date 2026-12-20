@@ -2668,4 +2668,23 @@ mod tests {
         let file = Destination::File(PathBuf::from("/tmp/a.folded"));
         assert_eq!(file.located(), "in /tmp/a.folded");
     }
+
+    #[test]
+    fn write_refuses_an_existing_file_as_an_input_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.folded");
+        std::fs::write(&path, "old").unwrap();
+        let failure = Destination::File(path.clone())
+            .write("x", "profile", false)
+            .unwrap_err();
+        assert_eq!(
+            failure,
+            Failure::Input(format!(
+                "output file already exists: {}. Pass --force to replace it, or name a \
+                 different --output.",
+                path.display()
+            ))
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+    }
 }
