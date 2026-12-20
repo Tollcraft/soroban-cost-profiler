@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `to_compare_report` boundary behaviour: one moved function prints its `a` row with `-60` and ends with the 1-of-1 tally (#330).
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.

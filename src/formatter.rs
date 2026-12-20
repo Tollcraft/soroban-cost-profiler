@@ -1037,6 +1037,35 @@ mod tests {
     }
 
     #[test]
+    fn to_compare_report_pins_one_changed_function_row_and_tally() {
+        // Pins `to_compare_report(&[FunctionDelta { name: "a", baseline: 100, current: 40 }], false)`:
+        // the `a` row carries both counts and `-60`, and the report ends with the 1-of-1 tally.
+        let deltas = [FunctionDelta {
+            name: "a".to_string(),
+            baseline: 100,
+            current: 40,
+        }];
+
+        let report = OutputFormatter::to_compare_report(&deltas, false);
+        let row = report
+            .lines()
+            .nth(1)
+            .expect("the `a` row follows the header");
+
+        assert!(row.starts_with(" a"), "{row:?}");
+        assert!(
+            row.contains("100") && row.contains("40"),
+            "the row carries both counts: {row:?}"
+        );
+        assert!(row.contains("-60"), "{row:?}");
+        assert!(report.contains("-60"), "{report:?}");
+        assert!(
+            report.ends_with("1 of 1 functions changed cost, 0 unchanged"),
+            "{report:?}"
+        );
+    }
+
+    #[test]
     fn the_compare_report_colours_moves_only_when_asked() {
         let deltas = OutputFormatter::function_deltas("a 100\nb 100\n", "a 40\nb 160\n").unwrap();
         let plain = OutputFormatter::to_compare_report(&deltas, false);
