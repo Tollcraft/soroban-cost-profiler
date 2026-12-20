@@ -2339,6 +2339,8 @@ mod tests {
             other => panic!("expected Err(Failure::Input(..)), got {other:?}"),
         }
         assert!(!output.exists(), "a refused run must not leave an artifact");
+    }
+
     /// #369: with no `--state`, `ledger_host` is the blank mock ledger and not a failure.
     ///
     /// "Blank" is read the way `src/state.rs` reads it: a default host has no `LedgerInfo`, so the
