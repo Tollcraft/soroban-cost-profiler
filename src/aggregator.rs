@@ -359,12 +359,15 @@ mod tests {
     }
 
     #[test]
-    fn aggregate_pins_a_single_step_frame() {
-        let frame = aggregate(vec![
-            event(1, EventType::Call, 0, 0),
-            event(1, EventType::Step, 40, 5),
-            event(1, EventType::Return, 0, 0),
-        ]);
+    fn aggregate_single_step_pins_frame_name_and_costs() {
+        let frame = ProfileAggregator::new().aggregate(
+            vec![
+                event(1, EventType::Call, 0, 0),
+                event(1, EventType::Step, 40, 5),
+                event(1, EventType::Return, 0, 0),
+            ],
+            &SourceMapper::unmapped(),
+        );
 
         assert_eq!(frame.frame.function_name, "wasm[1]");
         assert_eq!(frame.exclusive_cpu, 40);
