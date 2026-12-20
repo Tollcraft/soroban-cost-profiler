@@ -1280,6 +1280,14 @@ mod tests {
     }
 
     #[test]
+    fn metric_name_spells_cpu_memory_and_hostcalls() {
+        // Pins `metric_name`: cpu, memory and hostcalls, in that order.
+        assert_eq!(metric_name(&Metric::Cpu), "cpu");
+        assert_eq!(metric_name(&Metric::Memory), "memory");
+        assert_eq!(metric_name(&Metric::Hostcalls), "hostcalls");
+    }
+
+    #[test]
     fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
         // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
         let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
