@@ -38,7 +38,7 @@ wasmi = "2.0.0"
 # demangling is not a case this pipeline will ever see. `std` is not optional in practice —
 # `EndianRcSlice` requires `Rc<[u8]>: CloneStableDeref`, which `stable_deref_trait` only
 # implements with its own `std` feature on.
-addr2line = { version = "0.25.1", default-features = false, features = ["rustc-demangle", "std"] }
+addr2line = { version = "0.27.1", default-features = false, features = ["rustc-demangle", "std"] }
 # `gimli` has to be a direct dependency, not reached through `addr2line::gimli`: addr2line's own
 # dependency is `features = ["read"]`, which excludes `endian-reader`, and `endian-reader` is what
 # provides the owned `EndianRcSlice` a mapper that outlives the caller's buffer needs. Naming it
