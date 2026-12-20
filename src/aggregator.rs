@@ -359,6 +359,20 @@ mod tests {
     }
 
     #[test]
+    fn aggregate_pins_a_single_step_frame() {
+        let frame = aggregate(vec![
+            event(1, EventType::Call, 0, 0),
+            event(1, EventType::Step, 40, 5),
+            event(1, EventType::Return, 0, 0),
+        ]);
+
+        assert_eq!(frame.frame.function_name, "wasm[1]");
+        assert_eq!(frame.exclusive_cpu, 40);
+        assert_eq!(frame.exclusive_mem, 5);
+        assert_eq!(frame.inclusive_cpu, 40);
+    }
+
+    #[test]
     fn a_call_and_return_pair_becomes_one_frame_holding_every_step_cost() {
         let tree = aggregate(vec![
             event(1, EventType::Call, 0, 0),
