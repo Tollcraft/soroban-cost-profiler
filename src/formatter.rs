@@ -1280,6 +1280,13 @@ mod tests {
     }
 
     #[test]
+    fn event_kind_spells_host_call_and_host_return() {
+        // Pins `event_kind`: snake_case, not the Debug spelling.
+        assert_eq!(event_kind(&EventType::HostCall), "host_call");
+        assert_eq!(event_kind(&EventType::HostReturn), "host_return");
+    }
+
+    #[test]
     fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
         // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
         let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
