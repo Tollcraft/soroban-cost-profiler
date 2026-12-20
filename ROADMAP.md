@@ -334,9 +334,10 @@ reads like a decision already made.
   known-malicious-only gate; the vendored `ed25519-dalek` patch and the three pre-existing advisories
   (RUSTSEC-2026-0387, RUSTSEC-2026-0620, RUSTSEC-2024-0436) are documented in `deny.toml` with revisit paths via #262.
   Checked with `cargo deny check` (advisories, bans, licenses, sources all ok) on the current lockfile.
-## Aggregator boundary regression coverage (#307–#310)
+## Aggregator boundary regression coverage (#307–#311)
 
 - [x] **#307:** Pin `charge_to` CPU saturation at `u64::MAX` with memory still added in `charge_to_saturates_cpu_at_u64_max_and_still_adds_memory`.
 - [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
+- [x] **#311:** Pin `fold_roots` with an empty root list returning an empty `unsymbolized` root in `fold_roots_with_empty_vec_returns_unsymbolized_root`.

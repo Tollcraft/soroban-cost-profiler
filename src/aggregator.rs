@@ -852,4 +852,16 @@ mod tests {
         assert_eq!(totals, (15, 27, 5));
         assert_eq!(node.inclusive_cpu, 15);
     }
+
+    /// #311: folding an empty list of roots yields an empty `unsymbolized` root.
+    #[test]
+    fn fold_roots_with_empty_vec_returns_unsymbolized_root() {
+        let mut sat = Saturation::default();
+
+        let tree = fold_roots(Vec::new(), &mut sat);
+
+        assert_eq!(tree.frame.function_name, "unsymbolized");
+        assert!(tree.children.is_empty());
+        assert!(!sat.any());
+    }
 }
