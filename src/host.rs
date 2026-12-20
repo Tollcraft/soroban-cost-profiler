@@ -142,7 +142,20 @@ pub fn link_soroban_host(engine: &wasmi::Engine) -> Result<Linker<ProfilerState>
                     signature,
                     // `_arguments` is underscored because a zero-argument host function never reads
                     // it, while every other registration does.
-                    |caller, _arguments, output| {
+                    |mut caller, _arguments, output| {
+                        // The wasm segment that ran since the previous reading (#253), measured
+                        // before `host` is borrowed: `data_mut` cannot be taken while that
+                        // immutable borrow lives. The host method itself burns no engine fuel —
+                        // it is native code charging its own budget — so the reading taken here
+                        // is also the one the next segment starts from, and the two costings
+                        // never see the same work. `get_fuel` fails only with metering off, which
+                        // `setup_engine` never builds; such a run is left uncosted, not aborted.
+                        if let Ok(fuel) = caller.get_fuel() {
+                            let state = caller.data_mut();
+                            let segment = state.last_fuel.saturating_sub(fuel);
+                            state.last_fuel = fuel;
+                            state.tracer.charge_wasm_segment(segment);
+                        }
                         let host = &caller.data().host;
                         bind_arguments!(host, _arguments, 0usize, [$($argument : $type),*]);
                         let value = host
@@ -678,7 +691,7 @@ mod tests {
         };
         let mut store = Store::new(&engine, state);
         // The engine has metering on and a fresh store starts at zero fuel, so a run that is
-        // supposed to finish has to be given its budget — the same `u64::MAX` the CLI passes.
+        // supposed to finish has to be given a budget; `u64::MAX` is one it cannot spend.
         store
             .set_fuel(u64::MAX)
             .expect("setup_engine() enables fuel metering");
@@ -691,6 +704,66 @@ mod tests {
             panic!("vec_len returns a tagged word, got {:?}", results[0]);
         };
         (word, store.into_data().tracer.flush_trace())
+    }
+
+    /// #253's no-double-count rule, measured on a contract that calls the host four times: the wasm
+    /// segments between the calls are charged from engine fuel, the host frames from the host budget,
+    /// and each meter's total appears in the trace exactly once.
+    #[test]
+    fn wasm_fuel_and_the_host_budget_are_each_charged_once() {
+        use crate::models::EventType;
+        use soroban_env_host::budget::AsBudget;
+
+        let engine = setup_engine();
+        let module = parse_module(&engine, VEC_ROUND_TRIP).unwrap();
+        let state = ProfilerState {
+            tracer: ExecutionTracer::new().with_sample_rate(1),
+            host: setup_mock_env(),
+            last_fuel: 0,
+        };
+        let mut store = Store::new(&engine, state);
+        store.set_fuel(u64::MAX).unwrap();
+        let instance = instantiate_module(&engine, &mut store, &module).unwrap();
+        let fuel_before = store.get_fuel().unwrap();
+        let budget_before = store
+            .data()
+            .host
+            .as_budget()
+            .get_cpu_insns_consumed()
+            .unwrap();
+
+        let mut results = [WasmVal::I64(0)];
+        invoke_function(&mut store, &instance, "vec_round_trip", &[], &mut results).unwrap();
+
+        let fuel_spent = fuel_before - store.get_fuel().unwrap();
+        let budget_spent = store
+            .data()
+            .host
+            .as_budget()
+            .get_cpu_insns_consumed()
+            .unwrap()
+            - budget_before;
+        let events = store.into_data().tracer.flush_trace();
+        let host_cpu: u64 = events
+            .iter()
+            .filter(|event| event.event_type == EventType::HostReturn)
+            .map(|event| event.cpu_cost)
+            .sum();
+        let wasm_cpu: u64 = events
+            .iter()
+            .filter(|event| event.event_type != EventType::HostReturn)
+            .map(|event| event.cpu_cost)
+            .sum();
+
+        assert!(fuel_spent > 0 && budget_spent > 0, "both meters moved");
+        assert_eq!(host_cpu, budget_spent, "host frames carry the budget delta");
+        assert_eq!(wasm_cpu, fuel_spent, "wasm segments carry the fuel delta");
+        assert!(
+            events
+                .iter()
+                .any(|event| event.event_type == EventType::HostCall && event.cpu_cost > 0),
+            "a segment that ended at a host binding is charged on the call that ended it: {events:?}"
+        );
     }
 
     #[test]

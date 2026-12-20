@@ -30,8 +30,8 @@ use soroban_cost_profiler::models::{Format, Metric, TraceEvent};
 use soroban_cost_profiler::source_map::{SourceMapError, SourceMapper};
 use soroban_cost_profiler::state;
 use soroban_cost_profiler::tracer::{
-    ExecutionTracer, ProfilerState, instantiate_module, invoke_function, load_wasm_file,
-    parse_module, setup_engine, setup_mock_env,
+    ExecutionTracer, ProfilerState, Saturation, instantiate_module, invoke_function,
+    load_wasm_file, parse_module, setup_engine, setup_mock_env,
 };
 use soroban_env_host::Host;
 use std::io::IsTerminal;
@@ -124,6 +124,17 @@ pub struct Cli {
     #[arg(short, long)]
     pub output: Option<PathBuf>,
 
+    /// Replace `--output` if it already exists
+    ///
+    /// Without it a run refuses to write over an existing path and names it (#273): `--output`
+    /// takes any writable path, and a typo there could otherwise replace a source file or the
+    /// baseline profile a `compare` was about to read. With it the old file is replaced — but
+    /// atomically either way: the artifact is written to a temporary file beside the destination
+    /// and renamed into place, so a failed write leaves the old file or nothing, never half a
+    /// profile. `--output -` writes to stdout and is unaffected.
+    #[arg(long)]
+    pub force: bool,
+
     /// Exported function to invoke, e.g. `--fn call`
     ///
     /// Profiling refuses to start without one, and a name the module does not export is an error
@@ -179,18 +190,21 @@ pub struct Cli {
     #[arg(long, default_value_t = 1000, value_parser = parse_positive_u32)]
     pub sample_rate: u32,
 
-    /// Stop the run after N traced steps (must be greater than 0)
+    /// Stop the run after N instructions or N traced steps, whichever comes first (must be
+    /// greater than 0)
     ///
-    /// The OOM guard on the trace buffer, made configurable: the run stops past this many steps,
-    /// the trace recorded up to that point is still written to `--output`, and the exit code is 1
-    /// with `Instruction ceiling exceeded` named as the cause. The default is the bound the
-    /// profiler has always used, so omitting the flag changes nothing.
+    /// The execution bound (#252). The contract runs on an engine fuel budget of N units — one
+    /// unit per base instruction, the same unit Soroban's own `WasmInsnExec` cost model counts —
+    /// so a loop that spins inside one function body runs out of fuel and stops, mid-body, with
+    /// no boundary needed. The same N also caps the steps the tracer buffers, one per call
+    /// boundary, which is the OOM guard on the trace. Either way the trace recorded so far is
+    /// still written to `--output`, the exit code is 1, and the message reads `Instruction ceiling
+    /// exceeded` and names which of the two bounds fired.
     ///
-    /// A step is a boundary the engine reports, not a wasm instruction — `wasmi` 2.0 has no
-    /// instruction hook, so one step stands for everything run since the boundary before it.
-    /// Raising the limit therefore lets a heavy contract finish; lowering it is a way to stop a
-    /// runaway run early, but it counts boundaries, so a loop that never calls anything will not
-    /// reach it.
+    /// Fuel is charged per opcode class, not uniformly: measured on this repository's fixtures, a
+    /// counted loop of five wasm instructions costs 6 units per iteration, and `dwarf_probe.wasm`'s
+    /// `caller_of_heavy` costs 2,502 units in all. The default is generous for any single Soroban
+    /// call, so omitting the flag stops only a runaway.
     #[arg(long, default_value_t = 100_000_000, value_parser = parse_positive_u64)]
     pub instruction_limit: u64,
 
@@ -269,6 +283,53 @@ fn initialize_tracer(cli: &Cli) -> ExecutionTracer {
     ExecutionTracer::new()
         .with_sample_rate(cli.sample_rate as u64)
         .with_instruction_ceiling(cli.instruction_limit)
+}
+
+/// Engine fuel charged per instruction `--instruction-limit` counts (#252).
+///
+/// One, and measured rather than assumed. `wasmi` charges one unit per base instruction of its own
+/// IR and extra units for bulk memory, copies and zeroed locals (`wasmi_core::FuelCosts`), and
+/// Soroban's host counts the same units: its `WasmInsnExec` cost model is defined per wasmi fuel
+/// unit ("every base wasm instruction costs 1 fuel"). On the fixtures that is 6 units per
+/// iteration of a five-instruction counted loop — slightly more than one per wasm opcode, because
+/// the branch back costs its own unit — and 2,502 for `dwarf_probe.wasm`'s `caller_of_heavy`.
+/// `tests/fuel_ceiling.rs` pins both readings.
+const FUEL_PER_INSTRUCTION: u64 = 1;
+
+/// The fuel budget a run gets from `--instruction-limit <N>`: `N × FUEL_PER_INSTRUCTION`.
+///
+/// Saturating, on purpose and visibly: `an_instruction_limit_beyond_u32_is_accepted` says any `u64`
+/// is a legal limit, and a product past `u64::MAX` means "more fuel than the meter can hold", which
+/// `u64::MAX` already is. Wrapping would hand a huge limit a tiny budget and halt a run the user
+/// asked to let finish.
+fn fuel_budget(instruction_limit: u64) -> u64 {
+    instruction_limit.saturating_mul(FUEL_PER_INSTRUCTION)
+}
+
+/// The reason a run stopped, when `--instruction-limit` stopped it (#252), worded so the two bounds
+/// the one flag sets read differently and both carry `Instruction ceiling exceeded`.
+///
+/// `None` for every other failure, whose engine message is reported as it is. The fuel case is
+/// identified by its trap code rather than its text, which is `wasmi`'s to reword.
+fn ceiling_halt(error: &wasmi::Error, instruction_limit: u64) -> Option<String> {
+    if error.as_trap_code() == Some(wasmi::TrapCode::OutOfFuel) {
+        return Some(format!(
+            "Instruction ceiling exceeded: the contract ran out of its fuel budget of {} units \
+             (--instruction-limit {instruction_limit}) inside wasm, and the engine stopped it \
+             mid-execution",
+            fuel_budget(instruction_limit)
+        ));
+    }
+    error
+        .to_string()
+        .contains("Instruction ceiling exceeded")
+        .then(|| {
+            format!(
+                "Instruction ceiling exceeded: the run crossed more than {instruction_limit} traced \
+                 call boundaries (--instruction-limit {instruction_limit}), the bound on the trace \
+                 buffer"
+            )
+        })
 }
 
 /// Print a degraded-profile warning where the user will actually read it (#186).
@@ -374,7 +435,11 @@ impl Destination {
     }
 
     /// Write the artifact, turning a refusal into the kind of failure it is (#183's split).
-    fn write(&self, artifact: &str, label: &str) -> Result<(), Failure> {
+    ///
+    /// A file destination that already exists is refused unless `force` is set (#273), and every
+    /// file write goes through [`write_atomically`], so the destination is either the old file or the
+    /// complete new artifact.
+    fn write(&self, artifact: &str, label: &str, force: bool) -> Result<(), Failure> {
         let result = match self {
             Destination::Stdout => {
                 use std::io::Write;
@@ -385,13 +450,24 @@ impl Destination {
                     .and_then(|()| stdout.flush())
             }
             Destination::File(path) => {
-                if path.is_file() {
+                // `symlink_metadata`, so a link — dangling or not — counts as "something is
+                // there" rather than being followed. A directory is left to the write, which
+                // cannot replace it with or without `--force` and reports that as the machine's
+                // refusal it is (`an_unwritable_output_path_is_an_internal_error`).
+                let occupied = std::fs::symlink_metadata(path)
+                    .map(|metadata| !metadata.is_dir())
+                    .unwrap_or(false);
+                if !force && occupied {
                     return Err(Failure::Input(format!(
-                        "output file already exists: {}",
+                        "output file already exists: {}. Pass --force to replace it, or name a \
+                         different --output.",
                         path.display()
                     )));
                 }
-                std::fs::write(path, artifact)
+                write_atomically(path, |file| {
+                    use std::io::Write;
+                    file.write_all(artifact.as_bytes())
+                })
             }
         };
         result.map_err(|error| {
@@ -407,6 +483,51 @@ impl Destination {
             }
         })
     }
+}
+
+/// Write `path` by filling a temporary file in the same directory and renaming it over `path`
+/// (#273), so a failure at any point leaves `path` as it was — absent, or its old contents.
+///
+/// Same directory because a rename is only atomic within one filesystem, and the destination's
+/// directory is the one place guaranteed to be on the destination's. The temporary name is
+/// dot-prefixed and carries the process id, so it is hidden from a casual `ls`, cannot collide with
+/// a concurrent run, and is created with `create_new` so an existing file is never truncated
+/// through it. On any error it is removed again before the error is returned.
+///
+/// The existence check that decides whether `--force` is needed happens before this, so a file
+/// created between that check and the rename is replaced; closing that window would need a
+/// no-replace rename the standard library does not offer on every platform, and the guard is
+/// against a mistyped path, not a race.
+fn write_atomically(
+    path: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| String::from("artifact"));
+    let temporary = directory.join(format!(".{name}.{}.tmp", std::process::id()));
+
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let written = fill(&mut file)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            drop(file);
+            std::fs::rename(&temporary, path)
+        });
+    if written.is_err() {
+        // Best effort: the error being returned is the one that matters, and a temporary that
+        // could not be removed is already named after the process that left it.
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// The file a run writes when `--output` is not given, named after the format that fills it.
@@ -513,6 +634,8 @@ struct TargetRun {
     )]
     values: Vec<Val>,
     trapped: Option<String>,
+    /// Counters the tracer clamped at `u64::MAX` while recording (#275).
+    saturation: Saturation,
 }
 
 /// What a wasm parameter type is called in a message a user reads.
@@ -602,10 +725,10 @@ fn check_target_arguments(fn_name: &str, params: &[ValType], args: &[Val]) -> Re
 /// export's signature here rather than at the flag, because only the module knows the signature.
 ///
 /// The values are part of this function's contract because the trace cannot prove a run happened.
-/// `wasmi` 2.0's call hook reports no program counter and no fuel, so every boundary it records
-/// costs 0, and an aborted run writes a `.folded` file byte-identical to a completed one. Whoever
-/// needs to know whether the contract actually executed reads the results — which is what the
-/// tests below assert.
+/// The wasm in it is now costed from measured engine fuel (#253), but `wasmi` 2.0's call hook
+/// still reports no program counter, and an aborted run can still write a `.folded` file shaped
+/// exactly like a completed one. Whoever needs to know whether the contract actually executed reads
+/// the results — which is what the tests below assert.
 ///
 /// Every failure returns a message rather than calling `process::exit`, so the failure paths stay
 /// testable and `main` remains the only place that decides how to report them. The two ways a run
@@ -641,16 +764,22 @@ fn run_target(
         return Err(Failure::Input(unknown_export(fn_name, &module)));
     }
 
+    let instruction_limit = tracer.instruction_ceiling();
+    let budget = fuel_budget(instruction_limit);
     let state = ProfilerState {
         tracer,
         host,
-        last_fuel: 0,
+        last_fuel: budget,
     };
     let mut store = wasmi::Store::new(&engine, state);
+    // The run's execution bound (#252): a finite budget derived from `--instruction-limit`, which
+    // `wasmi` enforces per instruction and traps on with `OutOfFuel`, mid-body, with no hook. That
+    // trap rides the ordinary trapped path below, so the halt keeps its partial trace and exit 1.
+    //
     // The one failure here is "this engine was built without the config the run needs", which is
     // ours and not the user's, so it is the only `Internal` in this function.
     store
-        .set_fuel(1_000_000_000)
+        .set_fuel(budget)
         .map_err(|error| Failure::Internal(format!("failed to enable fuel metering: {error}")))?;
 
     // A module that needs imports this tool does not link is bad *input*, not a broken profiler:
@@ -675,14 +804,23 @@ fn run_target(
     // values and names the trap, while the events recorded up to the trap go to aggregation.
     let trapped = invoke_function(&mut store, &instance, fn_name, args, &mut results)
         .err()
-        .map(|error| error.to_string());
+        .map(|error| {
+            // `-vv` and above say which bound fired in the engine's own terms, too.
+            tracing::debug!(
+                "run stopped: {error} (trap code {:?})",
+                error.as_trap_code()
+            );
+            ceiling_halt(&error, instruction_limit).unwrap_or_else(|| error.to_string())
+        });
     let values = if trapped.is_some() {
         Vec::new()
     } else {
         results
     };
+    let mut tracer = store.into_data().tracer;
     Ok(TargetRun {
-        events: store.into_data().tracer.flush_trace(),
+        saturation: tracer.saturation(),
+        events: tracer.flush_trace(),
         values,
         trapped,
     })
@@ -717,10 +855,11 @@ fn ledger_host(cli: &Cli) -> Result<Host, Failure> {
 /// ranked summary to stdout.
 ///
 /// Stage 1 is now a real run of the contract named by `--fn`, so the tree it aggregates is the
-/// boundaries that run crossed. The costs in it are still all zero — see [`run_target`]'s note on
-/// what the engine hook reports — which is why the folded output names `wasm[0]` and nothing else,
-/// and why the summary today usually says that nothing was costed rather than lying with an
-/// empty table.
+/// boundaries that run crossed. Its wasm frames carry the engine fuel the contract measurably spent
+/// (#253) and its host frames the host budget, so a compute-only contract's summary is a table
+/// rather than an apology. What is still not resolvable is *where* inside the wasm the fuel went:
+/// the hook reports no program counter, so every wasm frame is `wasm[0]`, and a contract that never
+/// reaches a host binding has one total, knowable at the end and not splittable across frames.
 ///
 /// `--format` chooses the serialization at stage 4, and `raw` chooses a shorter pipeline: it is the
 /// stream straight out of stage 1, so stages 2 and 3 do not run for it at all. That is not an
@@ -766,6 +905,7 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
     // is "events" and not "boundaries" because the two differ: `record_call`/`record_return` emit
     // unconditionally while steps are sampled, so `--sample-rate 1` on this repository's fixture
     // writes four events across two boundaries.
+    let mut saturation = run.saturation;
     let (artifact, summary) = if cli.format == Format::Raw {
         (
             OutputFormatter::to_raw_events(&run.events),
@@ -780,6 +920,7 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
         let mapper = load_source_mapper(&wasm_bytes);
         let mut aggregator = initialize_aggregator();
         let call_tree = aggregator.aggregate(run.events, &mapper);
+        saturation = saturation.merge(aggregator.saturation());
 
         // 4. Format and output.
         let artifact = if cli.format == Format::Json {
@@ -792,7 +933,11 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
             OutputFormatter::to_top_summary(&ranked, &cli.metric, std::io::stdout().is_terminal());
         (artifact, summary)
     };
-    destination.write(&artifact, cli.format.artifact_label())?;
+    destination.write(&artifact, cli.format.artifact_label(), cli.force)?;
+    if let Some(warning) = saturation.warning() {
+        // News, not narration (#275): printed under `--quiet` too, like every other `warning:`.
+        warn_user(&warning);
+    }
 
     if let Some(trap) = run.trapped {
         return Err(Failure::Input(format!(
@@ -1057,6 +1202,7 @@ mod tests {
             format: Format::Folded,
             verbose: 0,
             quiet: false,
+            force: false,
             command: None,
         }
     }
@@ -1075,6 +1221,7 @@ mod tests {
             format: Format::Folded,
             verbose: 0,
             quiet: false,
+            force: false,
             command: Some(Command::Compare { baseline, current }),
         }
     }
@@ -1718,6 +1865,76 @@ mod tests {
         );
     }
 
+    /// #273: a write that fails part-way leaves the destination exactly as it was — the old bytes,
+    /// not a truncated mix — and leaves no temporary file behind in the destination's directory.
+    #[test]
+    fn a_write_that_fails_midway_leaves_the_old_file_and_no_temporary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kept.folded");
+        std::fs::write(&path, "wasm[0] 7\n").unwrap();
+
+        let error = write_atomically(&path, |file| {
+            use std::io::Write;
+            file.write_all(b"wasm[0] 99")?;
+            Err(std::io::Error::other("the disk filled up halfway"))
+        })
+        .unwrap_err();
+
+        assert_eq!(error.to_string(), "the disk filled up halfway");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "wasm[0] 7\n");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("kept.folded")]);
+    }
+
+    /// The same guarantee for a file that did not exist yet: a failed write creates nothing.
+    #[test]
+    fn a_failed_write_to_a_new_path_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("never.folded");
+
+        write_atomically(&path, |_| Err(std::io::Error::other("refused"))).unwrap_err();
+
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// Refusal is the default and names the path and the way out; `--force` replaces, and the
+    /// replacement is whole.
+    #[test]
+    fn an_existing_output_is_refused_unless_forced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("taken.folded");
+        std::fs::write(&path, "baseline\n").unwrap();
+        let destination = Destination::File(path.clone());
+
+        let error = input_failure(
+            destination
+                .write("wasm[0] 1\n", "folded stack", false)
+                .unwrap_err(),
+        );
+        assert!(
+            error.contains("already exists") && error.contains("taken.folded"),
+            "{error}"
+        );
+        assert!(error.contains("--force"), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "baseline\n");
+
+        destination
+            .write("wasm[0] 1\n", "folded stack", true)
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "wasm[0] 1\n");
+    }
+
+    /// `--force` parses as a plain switch and defaults to off.
+    #[test]
+    fn force_is_off_unless_asked_for() {
+        assert!(!parse(&[]).unwrap().force);
+        assert!(parse(&["--force"]).unwrap().force);
+    }
+
     /// The second half of "done", measured rather than asserted: the same export that completes at
     /// the default ceiling stops at a ceiling of 1, the halt arrives as #183's input failure, and the
     /// boundaries already crossed survive in the artifact — #173's rule applied to the profiler's own
@@ -2100,6 +2317,43 @@ mod tests {
         assert!(error.contains("nope.folded"), "{error}");
     }
 
+    /// #369: with no `--state`, `ledger_host` is the blank mock ledger and not a failure.
+    ///
+    /// "Blank" is read the way `src/state.rs` reads it: a default host has no `LedgerInfo`, so the
+    /// host function a contract would call for the ledger sequence is refused with the host's
+    /// internal-error status. A host built from a snapshot answers that call instead (see
+    /// `a_mocked_ledger_answers_the_read_a_blank_one_refuses`), so the refusal is what tells the
+    /// two hosts apart, and it has to be the one `Host::default()` itself gives.
+    #[test]
+    fn ledger_host_without_state_is_the_blank_mock_ledger() {
+        use soroban_env_host::Env;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cli = cli(dir.path().join("out.folded"), fixture(), "caller_of_heavy");
+        assert_eq!(
+            cli.state, None,
+            "the case under test is a Cli with no --state"
+        );
+
+        let host = ledger_host(&cli).expect("no --state is the blank ledger, not an error");
+
+        let refused = Env::get_ledger_sequence(&host)
+            .expect_err("a blank ledger has no ledger info to answer with")
+            .to_string();
+        assert!(
+            refused.contains("Error(Context, InternalError)"),
+            "{refused}"
+        );
+        let blank = Env::get_ledger_sequence(&Host::default())
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            refused, blank,
+            "it is the same host `Host::default()` gives"
+        );
+    }
+
     /// `--wasm` beside `compare` states two intentions at once, and whichever answer the tool picked
     /// it would pick silently: the files are what was asked about, the contract is what was named.
     /// Refused rather than guessed, and still an input error — it is the command line to fix.
@@ -2227,6 +2481,20 @@ mod tests {
         assert_eq!(log_level(true, 0), LevelFilter::ERROR);
     }
 
+    /// #375: the three cases the issue names, written out one by one: the default a plain run gets,
+    /// one notch in the middle of the ladder, and `--quiet` beside a verbosity count.
+    ///
+    /// The table test above walks every notch; this one is the readable statement of the cases a
+    /// reviewer checks against `log_level`. The last is the one the table never reaches: clap
+    /// refuses `-v --quiet` together, but `log_level` takes plain values and a `Cli` built in code
+    /// can carry both, so the quiet answer wins and that is pinned rather than implied.
+    #[test]
+    fn log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose() {
+        assert_eq!(log_level(false, 0), LevelFilter::WARN);
+        assert_eq!(log_level(false, 2), LevelFilter::DEBUG);
+        assert_eq!(log_level(true, 3), LevelFilter::ERROR);
+    }
+
     /// `-v --quiet` states two intentions about output at once, and clap refuses rather than
     /// picking: a tool that silently won the argument would leave the user reading a transcript
     /// that their own command line did not ask for. Same rule as `--wasm` beside `compare`.
@@ -2315,5 +2583,39 @@ mod tests {
     fn empty_aggregation_pins_unsymbolized_frame() {
         let tree = initialize_aggregator().aggregate(Vec::new(), &SourceMapper::unmapped());
         assert_eq!(tree.frame.function_name, "unsymbolized");
+    }
+
+    #[test]
+    fn input_failure_message_has_no_error_prefix() {
+        assert_eq!(Failure::Input("bad args".into()).message(), "bad args");
+    }
+
+    #[test]
+    fn parameter_type_names_match_wasm_spelling() {
+        assert_eq!(val_type_name(&ValType::I32), "i32");
+        assert_eq!(val_type_name(&ValType::I64), "i64");
+        assert_eq!(val_type_name(&ValType::FuncRef), "funcref");
+    }
+
+    #[test]
+    fn parameter_descriptions_cover_empty_singular_and_plural() {
+        assert_eq!(describe_parameters(&[]), "no arguments");
+        assert_eq!(describe_parameters(&[ValType::I64]), "1 argument (i64)");
+        assert_eq!(
+            describe_parameters(&[ValType::I64, ValType::I32]),
+            "2 arguments (i64, i32)"
+        );
+    }
+
+    #[test]
+    fn missing_target_argument_is_an_input_failure_with_actionable_text() {
+        let result = check_target_arguments("f", &[ValType::I64], &[]);
+        match result {
+            Err(Failure::Input(message)) => assert!(
+                message.contains("--args gave no values"),
+                "unexpected input failure: {message}"
+            ),
+            other => panic!("expected an input failure for missing arguments, got {other:?}"),
+        }
     }
 }
