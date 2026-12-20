@@ -1865,6 +1865,23 @@ mod tests {
         );
     }
 
+    /// #351: `parse_positive_u64` called directly, with each outcome written out in full. The
+    /// tests above go through clap, which wraps the parser's message in its own text, so they can
+    /// only check substrings; these pin the exact `Ok` value and the exact `Err` strings the parser
+    /// itself returns for a valid bound, a zero bound and text that is not a number.
+    #[test]
+    fn parse_positive_u64_pins_twelve_zero_and_non_numeric_text() {
+        assert_eq!(parse_positive_u64("12"), Ok(12));
+        assert_eq!(
+            parse_positive_u64("0"),
+            Err(String::from("must be greater than 0"))
+        );
+        assert_eq!(
+            parse_positive_u64("abc"),
+            Err(String::from("`abc` is not a valid number"))
+        );
+    }
+
     /// #273: a write that fails part-way leaves the destination exactly as it was — the old bytes,
     /// not a truncated mix — and leaves no temporary file behind in the destination's directory.
     #[test]
