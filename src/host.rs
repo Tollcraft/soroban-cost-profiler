@@ -1073,4 +1073,14 @@ mod tests {
             invalid_input().to_string()
         );
     }
+
+    #[test]
+    fn word_pins_the_value_and_the_missing_argument_message() {
+        assert!(matches!(word(&[WasmVal::I64(5)], 0), Ok(5)));
+        let error = word(&[], 0).expect_err("an empty slice has no argument 0");
+        assert!(
+            error.to_string().contains("argument 0 is missing"),
+            "{error}"
+        );
+    }
 }

@@ -320,6 +320,7 @@ reads like a decision already made.
 - [x] **`log_level` boundary cases (#375):** `log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose` (`src/main.rs`) pins `log_level(false, 0)` as `WARN`, `(false, 2)` as `DEBUG` and `(true, 3)` as `ERROR`; checked with `cargo test --workspace`.
 - [x] **`link_soroban_host` (#331):** `link_soroban_host_pins_ok_for_a_default_engine` (`src/host.rs`) pins `Ok` for a default engine; checked with `cargo test --workspace`.
 - [x] **`trap` (#334):** `trap_pins_the_host_error_text` (`src/host.rs`) pins the `EngineError` text to the `HostError` text; checked with `cargo test --workspace`.
+- [x] **`word` (#336):** `word_pins_the_value_and_the_missing_argument_message` (`src/host.rs`) pins `Ok(5)` and the missing-argument message; checked with `cargo test --workspace`.
 
 ## CLI diagnostic regression coverage (#365–#368)
 
