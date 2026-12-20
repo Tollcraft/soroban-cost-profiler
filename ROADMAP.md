@@ -3,6 +3,7 @@
 > **⚠️ CRITICAL RULE:** This document MUST be updated whenever a contribution is made to the repository. If you finish a task, check it off here and update the progress.
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
+- [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.
@@ -288,10 +289,10 @@ work so six contributions cannot collide on it: each issue ticks its own line an
 file. The wording names the result, not the plan, because an unchecked box that describes an approach
 reads like a decision already made.
 
-- [ ] **Fuel-bounded execution (#252):** `--instruction-limit <N>` stops a contract that spins inside one
+- [x] **Fuel-bounded execution (#252):** `--instruction-limit <N>` stops a contract that spins inside one
   function body by running the store on a finite fuel budget instead of `u64::MAX`, keeps the partial
   trace, and exits `1` — `PRD.md` §8's infinite-loop requirement, met without an engine instruction hook.
-- [ ] **Fuel-delta segment costing (#253):** the wasm between two host-call boundaries is costed from
+- [x] **Fuel-delta segment costing (#253):** the wasm between two host-call boundaries is costed from
   `Caller::get_fuel` deltas read at the host bindings rather than the synthetic unit step, so
   `exclusive_cpu` is a number the engine produced; `ProfilerState::last_fuel` is populated or deleted.
 - [x] **CI runs the real-contract cases (#254):** `build-and-test` consumes `build-fixture`'s artifact, so
@@ -314,3 +315,25 @@ reads like a decision already made.
 - [x] **`HostRet::HAS_RESULT` (#341):** `has_result_pins_val_true_and_void_false` (`src/host.rs`) pins `true` for `Val` and `false` for `Void`; checked with `cargo test --workspace`.
 - [x] **Result writes (#342):** `contract_ttl_extension_write_pins_code_variant` and `val_write_pins_tagged_word` (`src/host.rs`) pin the words written for `ContractTtlExtension::Code` and a tagged `Val`; checked with `cargo test --workspace`.
 - [x] **`log_level` boundary cases (#375):** `log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose` (`src/main.rs`) pins `log_level(false, 0)` as `WARN`, `(false, 2)` as `DEBUG` and `(true, 3)` as `ERROR`; checked with `cargo test --workspace`.
+
+## CLI diagnostic regression coverage (#365–#368)
+
+- [x] **#365:** Pin `Failure::Input("bad args").message()` to the unprefixed `bad args` text in `input_failure_message_has_no_error_prefix`.
+- [x] **#366:** Pin `I32`, `I64` and `FuncRef` names to `i32`, `i64` and `funcref` in `parameter_type_names_match_wasm_spelling`.
+- [x] **#367:** Pin empty, singular and plural parameter descriptions in `parameter_descriptions_cover_empty_singular_and_plural`.
+- [x] **#368:** Pin missing `i64` arguments to `Failure::Input` containing `--args gave no values` in `missing_target_argument_is_an_input_failure_with_actionable_text`.
+
+## Dependency policy gate (#280)
+
+- [x] **cargo-deny advisory, license and source policy (#280):** `deny.toml` plus a pinned,
+  checksum-verified cargo-deny 0.22.3 CI job (`.github/workflows/cargo-deny.yml`) fail on new
+  RustSec advisories, license violations and unknown sources, complementing `malware-scan.yml`'s
+  known-malicious-only gate; the vendored `ed25519-dalek` patch and the three pre-existing advisories
+  (RUSTSEC-2026-0387, RUSTSEC-2026-0620, RUSTSEC-2024-0436) are documented in `deny.toml` with revisit paths via #262.
+  Checked with `cargo deny check` (advisories, bans, licenses, sources all ok) on the current lockfile.
+## Aggregator boundary regression coverage (#307–#310)
+
+- [x] **#307:** Pin `charge_to` CPU saturation at `u64::MAX` with memory still added in `charge_to_saturates_cpu_at_u64_max_and_still_adds_memory`.
+- [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
+- [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
+- [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
