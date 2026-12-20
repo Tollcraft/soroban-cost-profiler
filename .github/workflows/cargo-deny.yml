@@ -1,0 +1,53 @@
+name: Cargo deny
+
+# Dependency policy gate (#280): advisories, bans, licenses and sources
+# from deny.toml. This complements malware-scan.yml rather than replacing
+# it: that workflow fails only on known-malicious (MAL-) OSV advisories,
+# this one fails on ordinary RustSec vulnerabilities, license violations
+# and unknown registries or git sources.
+#
+# The weekly schedule matters as much as the PR trigger: a new advisory
+# against an unchanged lockfile should turn main red on its own, not wait
+# for the next pull request to discover it.
+#
+# Runs on `pull_request` (never `pull_request_target`) with a read-only
+# token, so a PR under scan cannot reach secrets or write to the repo.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cargo-deny-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned release binary, checksum-verified, following the
+      # pinned-action style of malware-scan.yml. Bump both the version
+      # and the checksum together; deny.toml is written against 0.22.x.
+      - name: Install cargo-deny 0.22.3
+        run: |
+          curl -fsSL -o /tmp/cargo-deny.tar.gz \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  /tmp/cargo-deny.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
+          install -m 0755 /tmp/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny "$HOME/.cargo/bin/cargo-deny"
+          cargo-deny --version
+
+      - name: Run cargo deny check
+        run: cargo deny --all-features --locked check
