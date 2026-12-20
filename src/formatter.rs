@@ -888,6 +888,18 @@ mod tests {
     /// rather than on a tree: the last frame of a stack is the function that was running, and every
     /// stack that ends in the same name adds to the same row.
     #[test]
+    fn exclusive_by_function_pools_stacks_ending_in_b() {
+        // Pins `exclusive_by_function({"a;b": 3, "c;b": 4})`: both stacks end in `b`,
+        // so the pooled exclusive total is `{"b": 7}`.
+        let stacks = BTreeMap::from([("a;b".to_string(), 3), ("c;b".to_string(), 4)]);
+
+        let pooled = OutputFormatter::exclusive_by_function(&stacks);
+        let expected = BTreeMap::from([("b".to_string(), 7)]);
+
+        assert_eq!(pooled, expected);
+    }
+
+    #[test]
     fn function_deltas_pool_each_stack_onto_the_function_that_ran() {
         let baseline = "caller_of_heavy 900\ncaller_of_heavy;memory_heavy_loop 100\n";
         let current = "caller_of_heavy 400\ncaller_of_heavy;memory_heavy_loop 350\n";
