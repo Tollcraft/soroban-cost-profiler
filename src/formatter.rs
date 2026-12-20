@@ -1280,6 +1280,15 @@ mod tests {
     }
 
     #[test]
+    fn top_functions_ranks_b_with_100_over_a_with_50() {
+        // Pins `top_functions(&tree, &Metric::Cpu, 2)` on a root with children a=50 and b=100.
+        let tree = node("root", 0, vec![leaf("a", 50), leaf("b", 100)]);
+        let top = OutputFormatter::top_functions(&tree, &Metric::Cpu, 2);
+
+        assert_eq!(top, vec![("b".to_string(), 100), ("a".to_string(), 50)]);
+    }
+
+    #[test]
     fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
         // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
         let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
