@@ -314,6 +314,7 @@ reads like a decision already made.
 - [x] **`Bool` result write (#340):** `bool_write_pins_true_word` (`src/host.rs`) pins the word written for `Val::from_bool(true)`; checked with `cargo test --workspace`.
 - [x] **`HostRet::HAS_RESULT` (#341):** `has_result_pins_val_true_and_void_false` (`src/host.rs`) pins `true` for `Val` and `false` for `Void`; checked with `cargo test --workspace`.
 - [x] **Result writes (#342):** `contract_ttl_extension_write_pins_code_variant` and `val_write_pins_tagged_word` (`src/host.rs`) pin the words written for `ContractTtlExtension::Code` and a tagged `Val`; checked with `cargo test --workspace`.
+- [x] **`log_level` boundary cases (#375):** `log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose` (`src/main.rs`) pins `log_level(false, 0)` as `WARN`, `(false, 2)` as `DEBUG` and `(true, 3)` as `ERROR`; checked with `cargo test --workspace`.
 
 ## CLI diagnostic regression coverage (#365–#368)
 
