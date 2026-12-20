@@ -2317,6 +2317,43 @@ mod tests {
         assert!(error.contains("nope.folded"), "{error}");
     }
 
+    /// #369: with no `--state`, `ledger_host` is the blank mock ledger and not a failure.
+    ///
+    /// "Blank" is read the way `src/state.rs` reads it: a default host has no `LedgerInfo`, so the
+    /// host function a contract would call for the ledger sequence is refused with the host's
+    /// internal-error status. A host built from a snapshot answers that call instead (see
+    /// `a_mocked_ledger_answers_the_read_a_blank_one_refuses`), so the refusal is what tells the
+    /// two hosts apart, and it has to be the one `Host::default()` itself gives.
+    #[test]
+    fn ledger_host_without_state_is_the_blank_mock_ledger() {
+        use soroban_env_host::Env;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cli = cli(dir.path().join("out.folded"), fixture(), "caller_of_heavy");
+        assert_eq!(
+            cli.state, None,
+            "the case under test is a Cli with no --state"
+        );
+
+        let host = ledger_host(&cli).expect("no --state is the blank ledger, not an error");
+
+        let refused = Env::get_ledger_sequence(&host)
+            .expect_err("a blank ledger has no ledger info to answer with")
+            .to_string();
+        assert!(
+            refused.contains("Error(Context, InternalError)"),
+            "{refused}"
+        );
+        let blank = Env::get_ledger_sequence(&Host::default())
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            refused, blank,
+            "it is the same host `Host::default()` gives"
+        );
+    }
+
     /// `--wasm` beside `compare` states two intentions at once, and whichever answer the tool picked
     /// it would pick silently: the files are what was asked about, the contract is what was named.
     /// Refused rather than guessed, and still an input error — it is the command line to fix.
