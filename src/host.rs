@@ -1083,4 +1083,18 @@ mod tests {
             "{error}"
         );
     }
+
+    #[test]
+    fn to_word_pins_the_round_trip_of_i64_values() {
+        for number in [7_i64, -1] {
+            let value = soroban_env_host::I64Small::try_from(number)
+                .expect("small enough to be tagged inline")
+                .to_val();
+            assert_eq!(
+                from_word_payload(to_word(value)).get_payload(),
+                value.get_payload(),
+                "{number}"
+            );
+        }
+    }
 }

@@ -321,6 +321,7 @@ reads like a decision already made.
 - [x] **`link_soroban_host` (#331):** `link_soroban_host_pins_ok_for_a_default_engine` (`src/host.rs`) pins `Ok` for a default engine; checked with `cargo test --workspace`.
 - [x] **`trap` (#334):** `trap_pins_the_host_error_text` (`src/host.rs`) pins the `EngineError` text to the `HostError` text; checked with `cargo test --workspace`.
 - [x] **`word` (#336):** `word_pins_the_value_and_the_missing_argument_message` (`src/host.rs`) pins `Ok(5)` and the missing-argument message; checked with `cargo test --workspace`.
+- [x] **`to_word` (#337):** `to_word_pins_the_round_trip_of_i64_values` (`src/host.rs`) pins the payload round trip for the `i64` values 7 and -1; checked with `cargo test --workspace`.
 
 ## CLI diagnostic regression coverage (#365–#368)
 
