@@ -344,3 +344,4 @@ reads like a decision already made.
 ## Main destination boundary coverage (#355, #358-#360)
 
 - [x] **#355:** Pin `symbolization_warnings` for an unmapped mapper and a build without line tables in `symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables`.
+- [x] **#358:** Pin `Destination::describe` for stdout and a file in `describe_names_stdout_and_the_file_path`.

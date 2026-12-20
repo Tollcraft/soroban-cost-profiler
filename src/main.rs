@@ -2654,4 +2654,11 @@ mod tests {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("DWARF line tables"), "{}", warnings[0]);
     }
+
+    #[test]
+    fn describe_names_stdout_and_the_file_path() {
+        assert_eq!(Destination::Stdout.describe(), "stdout");
+        let file = Destination::File(PathBuf::from("/tmp/a.folded"));
+        assert_eq!(file.describe(), "/tmp/a.folded");
+    }
 }
