@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `FunctionDelta::scale` boundary behaviour (#315), tested by `function_delta_scale_reads_improvement_and_neutral`.
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.

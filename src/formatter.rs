@@ -1280,6 +1280,24 @@ mod tests {
     }
 
     #[test]
+    fn function_delta_scale_reads_improvement_and_neutral() {
+        // Pins `FunctionDelta::scale`: 100 -> 40 is an improvement, current 100 is neutral.
+        let improved = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 40,
+        };
+        let unchanged = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 100,
+        };
+
+        assert_eq!(improved.scale(), DeltaScale::Improvement);
+        assert_eq!(unchanged.scale(), DeltaScale::Neutral);
+    }
+
+    #[test]
     fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
         // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
         let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
