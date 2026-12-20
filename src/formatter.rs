@@ -858,6 +858,15 @@ mod tests {
     }
 
     #[test]
+    fn delta_scale_ten_to_eleven_regression_nine_improvement_ten_neutral() {
+        // Pins `delta_scale(10, 11)`, `(10, 9)` and `(10, 10)` to their concrete scales:
+        // more cost in the current run is a regression, less is an improvement, equal is neutral.
+        assert_eq!(OutputFormatter::delta_scale(10, 11), DeltaScale::Regression);
+        assert_eq!(OutputFormatter::delta_scale(10, 9), DeltaScale::Improvement);
+        assert_eq!(OutputFormatter::delta_scale(10, 10), DeltaScale::Neutral);
+    }
+
+    #[test]
     fn the_differ_consumes_the_formatters_own_output() {
         // The two halves of the feature must compose: stage 4 writes collapsed stacks, and
         // the differ reads them back without a format translation step.
