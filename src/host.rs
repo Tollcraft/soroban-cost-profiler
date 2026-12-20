@@ -1057,4 +1057,12 @@ mod tests {
         // 7 in the high half, `Tag::U32Val` (4) in the low byte: the word crosses untouched.
         assert_eq!(raw, (7 << 32) | 4);
     }
+
+    #[test]
+    fn link_soroban_host_pins_ok_for_a_default_engine() {
+        match link_soroban_host(&wasmi::Engine::default()) {
+            Ok(_) => {}
+            Err(error) => panic!("expected Ok, got Err: {error}"),
+        }
+    }
 }
