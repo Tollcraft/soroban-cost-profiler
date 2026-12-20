@@ -1065,4 +1065,12 @@ mod tests {
             Err(error) => panic!("expected Ok, got Err: {error}"),
         }
     }
+
+    #[test]
+    fn trap_pins_the_host_error_text() {
+        assert_eq!(
+            trap(invalid_input()).to_string(),
+            invalid_input().to_string()
+        );
+    }
 }

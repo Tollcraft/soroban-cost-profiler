@@ -319,6 +319,7 @@ reads like a decision already made.
 - [x] **`ledger_host` without `--state` (#369):** `ledger_host_without_state_is_the_blank_mock_ledger` (`src/main.rs`) pins that a `Cli` whose `state` is `None` returns `Ok` with the blank mock ledger host, whose ledger-sequence read is refused with the same status as `Host::default()`'s; checked with `cargo test --workspace`.
 - [x] **`log_level` boundary cases (#375):** `log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose` (`src/main.rs`) pins `log_level(false, 0)` as `WARN`, `(false, 2)` as `DEBUG` and `(true, 3)` as `ERROR`; checked with `cargo test --workspace`.
 - [x] **`link_soroban_host` (#331):** `link_soroban_host_pins_ok_for_a_default_engine` (`src/host.rs`) pins `Ok` for a default engine; checked with `cargo test --workspace`.
+- [x] **`trap` (#334):** `trap_pins_the_host_error_text` (`src/host.rs`) pins the `EngineError` text to the `HostError` text; checked with `cargo test --workspace`.
 
 ## CLI diagnostic regression coverage (#365–#368)
 
