@@ -340,3 +340,7 @@ reads like a decision already made.
 - [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
+
+## Main destination boundary coverage (#355, #358-#360)
+
+- [x] **#355:** Pin `symbolization_warnings` for an unmapped mapper and a build without line tables in `symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables`.

@@ -2642,4 +2642,16 @@ mod tests {
             other => panic!("expected an input failure for missing arguments, got {other:?}"),
         }
     }
+
+    #[test]
+    fn symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables() {
+        assert_eq!(
+            symbolization_warnings(&SourceMapper::unmapped()),
+            Vec::<String>::new()
+        );
+        let mapper = SourceMapper::new(NO_DEBUG_PROBE).expect("the name section maps functions");
+        let warnings = symbolization_warnings(&mapper);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("DWARF line tables"), "{}", warnings[0]);
+    }
 }
