@@ -341,4 +341,3 @@ reads like a decision already made.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
 - [x] **#312:** Pin `ProfileAggregator::new()` with no events returning an `unsymbolized` frame with zero exclusive CPU in `new_aggregator_with_no_events_pins_unsymbolized_zero_frame`.
-
