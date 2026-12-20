@@ -845,6 +845,16 @@ mod tests {
     }
 
     #[test]
+    fn function_delta_is_negative_when_cost_decreases() {
+        let change = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 40,
+        };
+        assert_eq!(change.delta(), -60_i128);
+    }
+
+    #[test]
     fn delta_scale_classifies_by_sign_of_the_difference() {
         assert_eq!(OutputFormatter::delta_scale(10, 11), DeltaScale::Regression);
         assert_eq!(OutputFormatter::delta_scale(10, 9), DeltaScale::Improvement);
