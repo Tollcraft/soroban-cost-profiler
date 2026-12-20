@@ -340,3 +340,4 @@ reads like a decision already made.
 - [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
+- [x] **#354:** Pin `unmapped_warning(&SourceMapError::NotWasm)` ending with the address-frame consequence in `unmapped_warning_for_not_wasm_ends_with_the_address_frame_consequence`.
