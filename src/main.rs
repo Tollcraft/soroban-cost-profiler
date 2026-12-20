@@ -2642,4 +2642,46 @@ mod tests {
             other => panic!("expected an input failure for missing arguments, got {other:?}"),
         }
     }
+
+    /// #361: each format names the default artifact after the format that fills it.
+    #[test]
+    fn default_artifact_name_pins_folded_json_and_raw() {
+        assert_eq!(default_artifact_name(Format::Folded), "profile.folded");
+        assert_eq!(default_artifact_name(Format::Json), "profile.json");
+        assert_eq!(default_artifact_name(Format::Raw), "profile.raw");
+    }
+
+    /// #362: no `--output` with `--format json` resolves to `profile.json`, and `-` is stdout.
+    #[test]
+    fn artifact_destination_pins_json_default_and_dash_stdout() {
+        let mut cli = cli(PathBuf::new(), fixture(), "caller_of_heavy");
+        cli.output = None;
+        cli.format = Format::Json;
+        assert_eq!(
+            artifact_destination(&cli),
+            Destination::File(PathBuf::from("profile.json"))
+        );
+
+        cli.output = Some(PathBuf::from("-"));
+        assert_eq!(artifact_destination(&cli), Destination::Stdout);
+    }
+
+    /// #363: an empty `--fn` names the flag and lists the module's exports sorted.
+    #[test]
+    fn unknown_export_pins_empty_fn_message_and_sorted_exports() {
+        let engine = setup_engine();
+        let module = parse_module(&engine, FIXTURE).unwrap();
+        assert_eq!(
+            unknown_export("", &module),
+            "--fn is required; the module exports caller_of_heavy, compute_heavy_loop, \
+             memory_heavy_loop"
+        );
+    }
+
+    /// #364: input failures exit 1 and internal failures exit 2.
+    #[test]
+    fn failure_code_pins_input_one_and_internal_two() {
+        assert_eq!(Failure::Input("x".into()).code(), 1);
+        assert_eq!(Failure::Internal("x".into()).code(), 2);
+    }
 }

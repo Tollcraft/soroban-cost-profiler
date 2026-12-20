@@ -334,6 +334,13 @@ reads like a decision already made.
   known-malicious-only gate; the vendored `ed25519-dalek` patch and the three pre-existing advisories
   (RUSTSEC-2026-0387, RUSTSEC-2026-0620, RUSTSEC-2024-0436) are documented in `deny.toml` with revisit paths via #262.
   Checked with `cargo deny check` (advisories, bans, licenses, sources all ok) on the current lockfile.
+## Main boundary regression coverage (#361–#364)
+
+- [x] **#361:** Pin `default_artifact_name` for `Folded`, `Json` and `Raw` to `"profile.folded"`, `"profile.json"` and `"profile.raw"` in `default_artifact_name_pins_folded_json_and_raw` (`src/main.rs`).
+- [x] **#362:** Pin `artifact_destination` with `output: None` and `format: Json` to `Destination::File(PathBuf::from("profile.json"))`, and `output: Some("-")` to `Destination::Stdout`, in `artifact_destination_pins_json_default_and_dash_stdout` (`src/main.rs`).
+- [x] **#363:** Pin `unknown_export("", &module)` on the `fixtures/dwarf_probe` module to start with `--fn is required; the module exports ` and list the sorted export names in `unknown_export_pins_empty_fn_message_and_sorted_exports` (`src/main.rs`).
+- [x] **#364:** Pin `Failure::Input("x").code()` to `1` and `Failure::Internal("x").code()` to `2` in `failure_code_pins_input_one_and_internal_two` (`src/main.rs`).
+
 ## Aggregator boundary regression coverage (#307–#310)
 
 - [x] **#307:** Pin `charge_to` CPU saturation at `u64::MAX` with memory still added in `charge_to_saturates_cpu_at_u64_max_and_still_adds_memory`.
