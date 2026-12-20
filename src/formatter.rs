@@ -1241,4 +1241,49 @@ mod tests {
         assert_eq!(json_total, folded_total);
         assert_eq!(json_total, 100);
     }
+
+    #[test]
+    fn json_node_leaf_without_location_has_null_file_and_line_and_empty_children() {
+        // Pins `json_node(&leaf("main", 0))` on a frame with no file and no line: both
+        // location fields must serialize as JSON null and `children` as an empty array.
+        let value = OutputFormatter::json_node(&leaf("main", 0));
+
+        assert!(value["file"].is_null(), "{value}");
+        assert!(value["line"].is_null(), "{value}");
+        assert_eq!(value["children"], serde_json::json!([]), "{value}");
+    }
+
+    #[test]
+    fn to_raw_events_renders_host_return_exactly() {
+        // Pins `to_raw_events` for a single `HostReturn` event with concrete costs.
+        let events = [TraceEvent {
+            pc: 3,
+            event_type: EventType::HostReturn,
+            cpu_cost: 7,
+            mem_cost: 8,
+        }];
+
+        assert_eq!(
+            OutputFormatter::to_raw_events(&events),
+            "host_return pc=3 cpu=7 mem=8\n"
+        );
+    }
+
+    #[test]
+    fn parse_folded_skips_blank_line_and_sums_repeated_stack() {
+        // Pins `parse_folded("main 1\n\nmain 2\n")`: the blank line is skipped and the
+        // repeated stack is summed into one entry.
+        let parsed = OutputFormatter::parse_folded("main 1\n\nmain 2\n").unwrap();
+        let expected: BTreeMap<String, u64> = BTreeMap::from([("main".to_string(), 3)]);
+
+        assert_eq!(parsed, expected);
+    }
+
+    #[test]
+    fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
+        // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
+        let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
+
+        assert_eq!(output, "a 1 3\nb 0 2\n");
+    }
 }
