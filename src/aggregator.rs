@@ -358,6 +358,18 @@ mod tests {
         ProfileAggregator::new().aggregate(events, &SourceMapper::unmapped())
     }
 
+    /// #306: charging an open frame adds the CPU and memory deltas to its exclusive costs.
+    #[test]
+    fn charge_adds_cpu_and_memory_cost_to_the_open_frame() {
+        let mut open = [open_node(empty_frame())];
+        let mut sat = Saturation::default();
+
+        charge(&mut open, 3, 4, &mut sat);
+
+        assert_eq!(open[0].exclusive_cpu, 3);
+        assert_eq!(open[0].exclusive_mem, 4);
+    }
+
     #[test]
     fn a_call_and_return_pair_becomes_one_frame_holding_every_step_cost() {
         let tree = aggregate(vec![
