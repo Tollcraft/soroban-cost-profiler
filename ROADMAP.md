@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `open_node`'s initialized counters and call metadata (#305, `open_node_initializes_an_empty_frame`).
 - [x] Pin `charge`'s exclusive CPU and memory updates on an open frame (#306, `charge_adds_cpu_and_memory_cost_to_the_open_frame`).
 
 ## Phase 1: Core Scaffolding & Setup ✅

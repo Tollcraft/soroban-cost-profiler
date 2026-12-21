@@ -370,6 +370,27 @@ mod tests {
         assert_eq!(open[0].exclusive_mem, 4);
     }
 
+    /// #305: opening a frame initializes its costs and call metadata.
+    #[test]
+    fn open_node_initializes_an_empty_frame() {
+        let node = open_node(SourceFrame {
+            function_name: "f".into(),
+            file_path: None,
+            line_number: None,
+        });
+
+        assert_eq!(node.frame.function_name, "f");
+        assert_eq!(node.exclusive_cpu, 0);
+        assert_eq!(node.inclusive_cpu, 0);
+        assert_eq!(node.exclusive_mem, 0);
+        assert_eq!(node.inclusive_mem, 0);
+        assert_eq!(node.exclusive_hostcalls, 0);
+        assert_eq!(node.inclusive_hostcalls, 0);
+        assert_eq!(node.max_depth, 1);
+        assert_eq!(node.call_count, 1);
+        assert!(node.children.is_empty());
+    }
+
     #[test]
     fn a_call_and_return_pair_becomes_one_frame_holding_every_step_cost() {
         let tree = aggregate(vec![
