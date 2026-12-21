@@ -401,6 +401,16 @@ mod tests {
         assert!(frame.line_number.is_none());
     }
 
+    /// #303: host frames include their program counter and no source location.
+    #[test]
+    fn host_frame_names_the_program_counter_without_source_location() {
+        let frame = host_frame(7);
+
+        assert_eq!(frame.function_name, "host[7]");
+        assert!(frame.file_path.is_none());
+        assert!(frame.line_number.is_none());
+    }
+
     #[test]
     fn a_call_and_return_pair_becomes_one_frame_holding_every_step_cost() {
         let tree = aggregate(vec![
