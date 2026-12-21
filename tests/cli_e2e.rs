@@ -10,10 +10,10 @@
 //! `CARGO_BIN_EXE_…` is cargo's own guarantee that the CLI binary this test executes was built by
 //! the same `cargo test` run, so there is no stale-executable window and no build step to add to the
 //! test job. It is also why the fixture here is the committed `fixtures/dwarf_probe` binary rather
-//! than the 622 KB `dummy_contract.wasm` that `fixtures/build.sh` produces: the test job has no
-//! wasm32 target and CI builds that artifact in a job whose files tests cannot read (#160 documents
-//! the same split). The contract build itself is what the `#[ignore]`d case at the bottom runs, once
-//! `fixtures/build.sh` has produced it.
+//! than the 622 KB `dummy_contract.wasm` that `fixtures/build.sh` produces: CI builds that artifact
+//! in `build-fixture`, downloads it into `target/wasm32-unknown-unknown/release/`, and runs the
+//! `#[ignore]`d case at the bottom with `--ignored` after `fixtures/build.sh`. Locally, the case
+//! runs after `fixtures/build.sh` has produced the file.
 
 use soroban_cost_profiler::formatter::OutputFormatter;
 use std::path::Path;
@@ -133,13 +133,18 @@ fn a_finished_run_writes_a_folded_file_that_a_viewer_parser_accepts() {
     );
 
     // And what it says today, stated rather than glossed: `wasmi` 2.0's call hook reports no program
-    // counter, so every frame arrives as `wasm[0]` and every cost as 0, and the summary on stdout is
-    // what makes that visible instead of the file looking like a finished profile. When PC
-    // resolution lands this assertion has to change with it — that is the point of pinning it here.
-    assert_eq!(artifact, "wasm[0] 0\n", "unexpected artifact: {artifact:?}");
+    // counter, so every frame arrives as `wasm[0]`, but the wasm is costed from the engine fuel the
+    // run measurably spent (#253) — 2,502 units for this export, the reading `tests/meter_probe.rs`
+    // pins — so the summary on stdout ranks a frame instead of announcing that nothing was costed.
+    // When PC resolution lands this assertion has to change with it — that is the point of pinning it.
+    assert_eq!(
+        artifact, "wasm[0] 2502\n",
+        "unexpected artifact: {artifact:?}"
+    );
     assert!(
-        stdout(&run).contains("no function recorded any exclusive cost"),
-        "a zero-cost run must say so on stdout: {:?}",
+        stdout(&run).contains("Top 1 functions by exclusive cost (cpu)")
+            && stdout(&run).contains("wasm[0]  2502"),
+        "a measured run prints a table on stdout: {:?}",
         stdout(&run)
     );
 }
@@ -252,8 +257,8 @@ fn a_state_snapshot_answers_a_ledger_read_that_traps_without_one() {
     );
     assert_eq!(
         std::fs::read_to_string(&mocked).unwrap(),
-        "wasm[0] 0\nwasm[0];host[0] 0\n",
-        "the finished run crosses one wasm boundary and one host call"
+        "wasm[0] 2\nwasm[0];host[0] 0\n",
+        "the finished run crosses one wasm boundary and one host call; the wasm is costed in fuel"
     );
 }
 
@@ -397,13 +402,13 @@ fn a_binary_without_line_tables_warns_on_stderr_and_keeps_stdout_clean() {
 /// #213's flag from outside the process, where the halt is a shell-visible event: exit 1, a message
 /// that names which guard fired, and the trace up to the halt left on disk.
 ///
-/// The pair matters more than the single case. `caller_of_heavy` crosses two boundaries per
-/// invocation — `wasmi` 2.0 reports the entry and the exit and nothing between them — so a ceiling of
-/// 2 completes the run and a ceiling of 1 stops it, and the two runs differ only by the flag. That is
-/// what "the profiler respects the limit" means while it can be tested honestly: a contract that runs
-/// a million instructions inside one body still emits two boundaries and would sail past any ceiling
-/// above 2, which is `README.md`'s "The 100M ceiling cannot see an infinite loop": closing that gap needs a
-/// per-instruction hook, and `wasmi` 2.0 has none to hang one on.
+/// The pair matters more than the single case, and since #252 it is a pair about *fuel*. The flag
+/// is the run's engine fuel budget, one unit per instruction, so the line between a halted and a
+/// finished run is exactly what the export costs: `caller_of_heavy` spends 2,502 units, so a limit
+/// of 2,501 stops it inside wasm and 2,502 lets it return, and the two runs differ only by the
+/// flag. Before #252 this test pinned the opposite — a limit of 2 finished the same run, because only
+/// call boundaries were counted and a body that loops crosses none; `tests/fuel_ceiling.rs` is the
+/// infinite loop that used to sail past every ceiling.
 #[test]
 fn an_instruction_limit_halts_the_run_and_keeps_the_trace_so_far() {
     let dir = tempfile::tempdir().unwrap();
@@ -440,7 +445,35 @@ fn an_instruction_limit_halts_the_run_and_keeps_the_trace_so_far() {
         "the partial profile must have a frame: {artifact:?}"
     );
 
-    // One boundary higher and the same command succeeds, so the halt above is the flag's doing.
+    // One unit short of what the export costs, and the engine stops it: the fuel bound, named.
+    let short = dir
+        .path()
+        .join("short.folded")
+        .to_string_lossy()
+        .into_owned();
+    let run = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--output",
+        &short,
+        "--instruction-limit",
+        "2501",
+    ]);
+    code(&run, 1);
+    assert!(
+        stderr(&run).contains("Instruction ceiling exceeded")
+            && stderr(&run).contains("fuel budget of 2501 units"),
+        "a fuel halt keeps the ceiling's wording and says which bound fired: {:?}",
+        stderr(&run)
+    );
+    assert!(
+        Path::new(&short).exists(),
+        "a run the fuel budget stopped still writes its partial trace"
+    );
+
+    // Exactly what it costs, and the same command succeeds, so the halts above are the flag's doing.
     let finished = dir
         .path()
         .join("finished.folded")
@@ -454,17 +487,13 @@ fn an_instruction_limit_halts_the_run_and_keeps_the_trace_so_far() {
         "--output",
         &finished,
         "--instruction-limit",
-        "2",
+        "2502",
     ]);
     code(&run, 0);
-    // The two files are the same bytes, and that is the finding rather than a redundancy: the guard
-    // fires while unwinding, `wasmi` still reports `ReturningFromWasm`, and the halted profile is
-    // structurally identical to the finished one. Only the exit code and stderr tell them apart, so
-    // this asserts both and never lets the artifact alone be read as "the call completed".
     assert_eq!(
         std::fs::read_to_string(&finished).unwrap(),
-        artifact,
-        "a run that halts at the exit boundary and one that finishes it hold the same frames"
+        "wasm[0] 2502\n",
+        "a budget of exactly the export's cost runs it to the end"
     );
 
     // And a refused value never reaches the engine.
@@ -538,7 +567,8 @@ fn verbose_prints_the_stages_on_stderr_and_leaves_stdout_exactly_as_it_was() {
     );
 
     // Deeper notches reach the engine's own breadcrumbs: every boundary the call hook reports,
-    // then the single costed step recorded at each one.
+    // then the step recorded at each one. A boundary with no host call before it has no new fuel
+    // reading, so its step costs 0; the fuel is charged when the call closes (#253).
     let _ = std::fs::remove_file(&output);
     let boundaries = profiler(&[base.as_slice(), &["-vv"]].concat());
     code(&boundaries, 0);
@@ -552,9 +582,8 @@ fn verbose_prints_the_stages_on_stderr_and_leaves_stdout_exactly_as_it_was() {
     let steps = profiler(&[base.as_slice(), &["-vvv"]].concat());
     code(&steps, 0);
     assert!(
-        stderr(&steps).contains("Stepping at PC: 0, cpu: 1, mem: 0"),
-        "`-vvv` must show the per-boundary step the tracer substitutes for an instruction hook: \
-         {:?}",
+        stderr(&steps).contains("Stepping at PC: 0, cpu: 0, mem: 0"),
+        "`-vvv` must show the per-boundary step the tracer records at each boundary: {:?}",
         stderr(&steps)
     );
 }
@@ -801,10 +830,11 @@ fn the_json_format_writes_a_document_that_names_its_own_metric() {
     assert_eq!(document["metric"], "cpu");
     assert_eq!(document["root"]["function"], "wasm[0]");
     // What the tree says today, pinned in the new format the same way the folded artifact pins it:
-    // no program counter means no attribution, and the JSON cannot invent a cost the engine did not
-    // report. This assertion has to change when PC resolution lands, and that is the point.
-    assert_eq!(document["root"]["exclusive"]["cpu"], 0);
-    assert_eq!(document["root"]["inclusive"]["cpu"], 0);
+    // no program counter means one frame, holding the 2,502 units of fuel the run measurably spent
+    // (#253) — exclusive and inclusive agree because there is nothing beneath it to attribute to.
+    // This assertion has to change when PC resolution lands, and that is the point.
+    assert_eq!(document["root"]["exclusive"]["cpu"], 2502);
+    assert_eq!(document["root"]["inclusive"]["cpu"], 2502);
     assert!(
         document["root"]["children"].is_array(),
         "children are an array so a reader walks them without guessing at keys"
@@ -876,9 +906,11 @@ fn a_dash_output_sends_the_artifact_to_stdout_and_the_summary_stays_out() {
 /// `--format raw` with the byte-for-byte stream it writes, and the count the terminal adds.
 ///
 /// Two rates, one contract: the engine reports two call boundaries and steps are what `--sample-rate`
-/// throttles, so the default run writes the two unconditional events and `--sample-rate 1` writes
-/// four. That is the ceiling `AGENTS.md` rule 5 and README's Limitations section describe, visible in
-/// an artifact without a tree in it — which is what this format is for.
+/// throttles. Since #253 wasm fuel is charged on host-call events and on the closing `Return`, so
+/// steps cost nothing and neither rate emits one: both runs write the two unconditional events, and
+/// this export, which reaches no host binding, has its whole fuel on the `Return`. That is
+/// the ceiling `AGENTS.md` rule 5 and README's Limitations section describe — one total, not a
+/// split — visible in an artifact without a tree in it, which is what this format is for.
 #[test]
 fn the_raw_format_writes_the_stream_the_engine_reported() {
     let dir = tempfile::tempdir().unwrap();
@@ -901,7 +933,7 @@ fn the_raw_format_writes_the_stream_the_engine_reported() {
     code(&run, 0);
     assert_eq!(
         std::fs::read_to_string(&sampled).unwrap(),
-        "call pc=0 cpu=0 mem=0\nreturn pc=0 cpu=0 mem=0\n",
+        "call pc=0 cpu=0 mem=0\nreturn pc=0 cpu=2502 mem=0\n",
         "at the default sample rate the only events are the two boundaries the engine emits itself"
     );
     assert_eq!(
@@ -926,8 +958,9 @@ fn the_raw_format_writes_the_stream_the_engine_reported() {
     code(&run, 0);
     assert_eq!(
         std::fs::read_to_string(&dense).unwrap(),
-        "call pc=0 cpu=0 mem=0\nstep pc=0 cpu=1 mem=0\nreturn pc=0 cpu=0 mem=0\nstep pc=0 cpu=1 mem=0\n",
-        "`--sample-rate 1` un-throttles the step events beside the boundaries"
+        "call pc=0 cpu=0 mem=0\nreturn pc=0 cpu=2502 mem=0\n",
+        "steps carry no cost — fuel is charged on host calls and on the closing return — so \
+         `--sample-rate 1` writes the same stream"
     );
     assert!(
         !stdout(&run).contains("no function recorded any exclusive cost"),
@@ -1064,18 +1097,19 @@ fn an_export_that_takes_arguments_profiles_only_once_they_are_given() {
         &output,
     ]);
     code(&run, 0);
-    // `wasm[0] 0`, byte-for-byte the artifact `caller_of_heavy` writes: this fixture has no line
-    // tables and `wasmi` 2.0 hands the hook no program counter, so what the flag proves is that the
-    // call *happened* — the value itself is asserted in `src/main.rs`, where the return is reachable.
+    // `wasm[0] 4`: this fixture has no line tables and `wasmi` 2.0 hands the hook no program
+    // counter, so the one frame holds the 4 units of fuel `local.get 0; i64.const 2; i64.add` cost
+    // (#253) — and what the flag proves is that the call *happened*; the value itself is asserted in
+    // `src/main.rs`, where the return is reachable.
     assert_eq!(
         std::fs::read_to_string(&output).unwrap_or_else(|error| panic!(
             "with `--args 40` the export runs, so it must leave an artifact: {error}"
         )),
-        "wasm[0] 0\n"
+        "wasm[0] 4\n"
     );
     assert!(
-        stdout(&run).contains("no function recorded any exclusive cost"),
-        "the summary is still what tells the reader this zero is a zero: {:?}",
+        stdout(&run).contains("1. wasm[0]  4"),
+        "the summary ranks the frame the measured fuel landed on: {:?}",
         stdout(&run)
     );
 
@@ -1127,9 +1161,10 @@ fn an_argument_that_is_not_a_number_is_refused_by_the_flag() {
 
 /// #184's literal subject: the real Soroban build, through the real binary.
 ///
-/// It is not in git (622 KB, and CI builds it in a job whose files the test job cannot read), so the
-/// case is `#[ignore]`d rather than quietly skipping when the file is absent — the same reasoning
-/// `tests/source_map_fixture.rs` gives for its counterpart. Run it after `fixtures/build.sh`:
+/// It is not in git (622 KB, and CI builds it in `build-fixture` and downloads it before this job
+/// runs it with `--ignored`), so the case is `#[ignore]`d rather than quietly skipping when the
+/// file is absent — the same reasoning `tests/source_map_fixture.rs` gives for its counterpart.
+/// CI runs this after `fixtures/build.sh`; run it locally after `fixtures/build.sh`:
 ///
 /// ```sh
 /// cargo test --test cli_e2e -- --ignored
@@ -1139,13 +1174,15 @@ fn an_argument_that_is_not_a_number_is_refused_by_the_flag() {
 /// `vec_new`, `obj_from_u64`, `vec_push_back`, `vec_len` — and they now resolve against the real
 /// `Host`, so `memory_heavy_loop` runs to completion and its host calls land in the profile as
 /// costed frames. The two runs here are the pair that makes that claim checkable: the host-using
-/// export produces a nonzero `host[…]` frame, the pure one still produces `wasm[0] 0` and nothing
-/// else, so a regression in either direction shows up as the wrong half of the pair.
+/// export produces a nonzero `host[…]` frame, the pure one produces a single `wasm[0]` frame and
+/// nothing else, so a regression in either direction shows up as the wrong half of the pair. Since
+/// #253 that wasm frame carries the engine fuel the export spent rather than `0`; the figure is not
+/// pinned because this artifact is rebuilt by whatever toolchain CI installs.
 ///
 /// The arguments are words, not numbers: an SDK export reads each parameter as a `Val`, so a `u32`
 /// argument arrives tagged (`value << 32 | 4` for `U32Val`, which is 42949672964 for `10`).
 #[test]
-#[ignore = "requires fixtures/build.sh; the 622 KB artifact is not in git"]
+#[ignore = "requires fixtures/build.sh; CI runs this after fixtures/build.sh"]
 fn the_real_soroban_contract_build_runs_and_its_host_calls_are_costed() {
     let bytes = std::fs::read(REAL_BUILD)
         .unwrap_or_else(|error| panic!("reading {REAL_BUILD}: {error} — run fixtures/build.sh"));
@@ -1206,9 +1243,91 @@ fn the_real_soroban_contract_build_runs_and_its_host_calls_are_costed() {
         &dir.path().join("pure.folded").to_string_lossy(),
     ]);
     code(&pure, 0);
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("pure.folded")).unwrap(),
-        "wasm[0] 0\n",
-        "a pure export crosses no host boundary"
+    let pure = std::fs::read_to_string(dir.path().join("pure.folded")).unwrap();
+    let fuel: u64 = pure
+        .strip_prefix("wasm[0] ")
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| panic!("a pure export crosses no host boundary: {pure:?}"));
+    assert!(
+        fuel > 0,
+        "the pure export's one frame carries the fuel it measurably spent: {pure:?}"
     );
+}
+
+/// #273 from outside the process: a second run to the same `--output` is refused with exit 1 and
+/// leaves the first artifact alone, and `--force` is the opt-in that replaces it.
+#[test]
+fn a_second_run_to_the_same_output_is_refused_unless_forced() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir
+        .path()
+        .join("profile.folded")
+        .to_string_lossy()
+        .into_owned();
+    let first = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--output",
+        &output,
+    ]);
+    code(&first, 0);
+    std::fs::write(&output, "baseline 1\n").unwrap();
+
+    let again = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--output",
+        &output,
+    ]);
+    code(&again, 1);
+    assert!(
+        stderr(&again).contains("already exists")
+            && stderr(&again).contains(&output)
+            && stderr(&again).contains("--force"),
+        "the refusal names the path and the flag that overrides it: {:?}",
+        stderr(&again)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&output).unwrap(),
+        "baseline 1\n",
+        "a refused run must not touch the file it refused to replace"
+    );
+
+    let forced = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--output",
+        &output,
+        "--force",
+    ]);
+    code(&forced, 0);
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), "wasm[0] 2502\n");
+    let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "the atomic write cleans up: {leftovers:?}"
+    );
+
+    // `--output -` is unaffected: stdout is never "already there".
+    let piped = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--output",
+        "-",
+    ]);
+    code(&piped, 0);
+    assert_eq!(stdout(&piped), "wasm[0] 2502\n");
 }

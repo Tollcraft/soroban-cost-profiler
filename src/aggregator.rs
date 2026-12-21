@@ -1,5 +1,6 @@
 use crate::models::{CallStackNode, EventType, SourceFrame, TraceEvent};
 use crate::source_map::SourceMapper;
+use crate::tracer::{Saturation, add_flagged};
 use std::collections::HashMap;
 
 /// Stage 3 of the pipeline: fold the flat [`TraceEvent`] stream into a [`CallStackNode`] tree.
@@ -14,8 +15,10 @@ use std::collections::HashMap;
 /// *call*, not per instruction (`AGENTS.md`'s OOM constraint).
 #[derive(Default)]
 pub struct ProfileAggregator {
-    // No persistent state on purpose: the open-frame stack belongs to one fold, so a single
-    // aggregator can be reused across runs without leaking cost from the previous trace.
+    // No cost state on purpose: the open-frame stack belongs to one fold, so a single aggregator
+    // can be reused across runs without leaking cost from the previous trace. The one thing kept
+    // is the last fold's answer to "did any counter clamp?" (#275), which `aggregate` resets.
+    saturated: Saturation,
 }
 
 /// Placeholder frame for a WASM boundary the source mapper could not resolve.
@@ -38,8 +41,8 @@ fn wasm_frame(pc: usize) -> SourceFrame {
 ///
 /// The event says execution crossed into the host at `pc`, and the tracer names no host
 /// function, so the call site is the best available label. Host frames stay distinct from the
-/// WASM frame at the same `pc` because host cost is measured from the budget and is the accurate
-/// part of a trace, while WASM cost is currently one synthetic unit per boundary.
+/// WASM frame at the same `pc` because the two are different meters: host cost is the budget's
+/// CPU instructions, while WASM cost is engine fuel read at the host bindings (#253).
 fn host_frame(pc: usize) -> SourceFrame {
     SourceFrame {
         function_name: format!("host[{pc}]"),
@@ -82,15 +85,15 @@ fn open_node(frame: SourceFrame) -> CallStackNode {
 /// absurd cost rather than roll over into a plausible small one.
 ///
 /// [`ExecutionTracer::record_step`]: crate::tracer::ExecutionTracer::record_step
-fn charge(open: &mut [CallStackNode], cpu_cost: u64, mem_cost: u64) {
+fn charge(open: &mut [CallStackNode], cpu_cost: u64, mem_cost: u64, sat: &mut Saturation) {
     if let Some(frame) = open.last_mut() {
-        charge_to(frame, cpu_cost, mem_cost);
+        charge_to(frame, cpu_cost, mem_cost, sat);
     }
 }
 
-fn charge_to(frame: &mut CallStackNode, cpu_cost: u64, mem_cost: u64) {
-    frame.exclusive_cpu = frame.exclusive_cpu.saturating_add(cpu_cost);
-    frame.exclusive_mem = frame.exclusive_mem.saturating_add(mem_cost);
+fn charge_to(frame: &mut CallStackNode, cpu_cost: u64, mem_cost: u64, sat: &mut Saturation) {
+    frame.exclusive_cpu = add_flagged(frame.exclusive_cpu, cpu_cost, &mut sat.cpu);
+    frame.exclusive_mem = add_flagged(frame.exclusive_mem, mem_cost, &mut sat.memory);
 }
 
 /// Merge a finished frame into its parent, or record it as a top-level frame.
@@ -101,20 +104,25 @@ fn charge_to(frame: &mut CallStackNode, cpu_cost: u64, mem_cost: u64) {
 /// trace cannot tell apart) folds into that parent rather than nesting beneath it, the way
 /// flamegraph consumers collapse repeated stack frames; it also bounds the tree by distinct
 /// functions instead of by call depth.
-fn close(frame: CallStackNode, open: &mut [CallStackNode], roots: &mut Vec<CallStackNode>) {
+fn close(
+    frame: CallStackNode,
+    open: &mut [CallStackNode],
+    roots: &mut Vec<CallStackNode>,
+    sat: &mut Saturation,
+) {
     let Some(parent) = open.last_mut() else {
         roots.push(frame);
         return;
     };
 
     if parent.frame.function_name == frame.frame.function_name {
-        merge(parent, frame);
+        merge(parent, frame, sat);
         return;
     }
 
     let key = frame.frame.function_name.clone();
     match parent.children.get_mut(&key) {
-        Some(existing) => merge(existing, frame),
+        Some(existing) => merge(existing, frame, sat),
         None => {
             parent.children.insert(key, frame);
         }
@@ -122,18 +130,20 @@ fn close(frame: CallStackNode, open: &mut [CallStackNode], roots: &mut Vec<CallS
 }
 
 /// Add one frame's costs and subtree into an existing frame of the same name.
-fn merge(into: &mut CallStackNode, from: CallStackNode) {
-    into.exclusive_cpu = into.exclusive_cpu.saturating_add(from.exclusive_cpu);
-    into.exclusive_mem = into.exclusive_mem.saturating_add(from.exclusive_mem);
-    into.exclusive_hostcalls = into
-        .exclusive_hostcalls
-        .saturating_add(from.exclusive_hostcalls);
-    into.call_count = into.call_count.saturating_add(from.call_count);
+fn merge(into: &mut CallStackNode, from: CallStackNode, sat: &mut Saturation) {
+    into.exclusive_cpu = add_flagged(into.exclusive_cpu, from.exclusive_cpu, &mut sat.cpu);
+    into.exclusive_mem = add_flagged(into.exclusive_mem, from.exclusive_mem, &mut sat.memory);
+    into.exclusive_hostcalls = add_flagged(
+        into.exclusive_hostcalls,
+        from.exclusive_hostcalls,
+        &mut sat.hostcalls,
+    );
+    into.call_count = add_flagged(into.call_count, from.call_count, &mut sat.calls);
     into.max_depth = into.max_depth.max(from.max_depth);
 
     for (key, child) in from.children {
         match into.children.get_mut(&key) {
-            Some(existing) => merge(existing, child),
+            Some(existing) => merge(existing, child, sat),
             None => {
                 into.children.insert(key, child);
             }
@@ -147,16 +157,16 @@ fn merge(into: &mut CallStackNode, from: CallStackNode) {
 /// `inclusive` is defined as exclusive cost plus everything the frame caused to run, so deriving
 /// it from the finished tree cannot double-count a merged frame, and the invariant
 /// `inclusive == exclusive + sum(children.inclusive)` holds at every node by construction.
-fn compute_inclusive(node: &mut CallStackNode) -> (u64, u64, u64) {
+fn compute_inclusive(node: &mut CallStackNode, sat: &mut Saturation) -> (u64, u64, u64) {
     let mut cpu = node.exclusive_cpu;
     let mut mem = node.exclusive_mem;
     let mut hostcalls = node.exclusive_hostcalls;
 
     for child in node.children.values_mut() {
-        let (child_cpu, child_mem, child_hostcalls) = compute_inclusive(child);
-        cpu = cpu.saturating_add(child_cpu);
-        mem = mem.saturating_add(child_mem);
-        hostcalls = hostcalls.saturating_add(child_hostcalls);
+        let (child_cpu, child_mem, child_hostcalls) = compute_inclusive(child, sat);
+        cpu = add_flagged(cpu, child_cpu, &mut sat.cpu);
+        mem = add_flagged(mem, child_mem, &mut sat.memory);
+        hostcalls = add_flagged(hostcalls, child_hostcalls, &mut sat.hostcalls);
     }
 
     node.inclusive_cpu = cpu;
@@ -180,7 +190,7 @@ fn compute_inclusive(node: &mut CallStackNode) -> (u64, u64, u64) {
 /// drained tracer is reused across invocations, multiple roots are kept as siblings beneath a
 /// synthetic root rather than nesting unrelated entries under the first one — a choice, because
 /// [`CallStackNode`] gives the pipeline one frame to return rather than a forest.
-fn fold_roots(roots: Vec<CallStackNode>) -> CallStackNode {
+fn fold_roots(roots: Vec<CallStackNode>, sat: &mut Saturation) -> CallStackNode {
     let mut roots = roots.into_iter();
 
     let Some(first) = roots.next() else {
@@ -204,7 +214,7 @@ fn fold_roots(roots: Vec<CallStackNode>) -> CallStackNode {
     for frame in all {
         let key = frame.frame.function_name.clone();
         match root.children.get_mut(&key) {
-            Some(existing) => merge(existing, frame),
+            Some(existing) => merge(existing, frame, sat),
             None => {
                 root.children.insert(key, frame);
             }
@@ -217,6 +227,13 @@ impl ProfileAggregator {
     /// Create an aggregator. It carries no state between folds.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Which counters clamped at `u64::MAX` during the most recent [`aggregate`] (#275).
+    ///
+    /// [`aggregate`]: ProfileAggregator::aggregate
+    pub fn saturation(&self) -> Saturation {
+        self.saturated
     }
 
     /// Fold a trace into a call tree, resolving each boundary's program counter with `mapper`.
@@ -259,6 +276,7 @@ impl ProfileAggregator {
     pub fn aggregate(&mut self, events: Vec<TraceEvent>, mapper: &SourceMapper) -> CallStackNode {
         let mut open: Vec<CallStackNode> = Vec::new();
         let mut roots: Vec<CallStackNode> = Vec::new();
+        let mut sat = Saturation::default();
 
         // Stage 2 answers with the whole inline stack, innermost first; the tree keys on the frame
         // that is actually executing, which is the first of them. Folding the rest of the stack
@@ -281,9 +299,9 @@ impl ProfileAggregator {
                     let mut callee = wasm_node(event.pc);
                     match open.last_mut() {
                         // The delta was spent on the way in, by whoever is calling.
-                        Some(caller) => charge_to(caller, event.cpu_cost, event.mem_cost),
+                        Some(caller) => charge_to(caller, event.cpu_cost, event.mem_cost, &mut sat),
                         // Nothing is open yet, so this is the traced run's own entry cost.
-                        None => charge_to(&mut callee, event.cpu_cost, event.mem_cost),
+                        None => charge_to(&mut callee, event.cpu_cost, event.mem_cost, &mut sat),
                     }
                     open.push(callee);
                 }
@@ -291,10 +309,10 @@ impl ProfileAggregator {
                     if open.is_empty() {
                         open.push(wasm_node(event.pc));
                     }
-                    charge(&mut open, event.cpu_cost, event.mem_cost);
+                    charge(&mut open, event.cpu_cost, event.mem_cost, &mut sat);
                 }
                 EventType::HostCall => {
-                    charge(&mut open, event.cpu_cost, event.mem_cost);
+                    charge(&mut open, event.cpu_cost, event.mem_cost, &mut sat);
                     let mut node = open_node(host_frame(event.pc));
                     node.exclusive_hostcalls = 1;
                     open.push(node);
@@ -302,8 +320,8 @@ impl ProfileAggregator {
                 // Both return kinds charge the frame that is ending, then hand it to its parent.
                 EventType::HostReturn | EventType::Return => {
                     if let Some(mut frame) = open.pop() {
-                        charge_to(&mut frame, event.cpu_cost, event.mem_cost);
-                        close(frame, &mut open, &mut roots);
+                        charge_to(&mut frame, event.cpu_cost, event.mem_cost, &mut sat);
+                        close(frame, &mut open, &mut roots, &mut sat);
                     }
                 }
             }
@@ -312,11 +330,12 @@ impl ProfileAggregator {
         // A trapped run leaves frames open; fold them into their parents so the partial trace
         // survives instead of being lost with the missing Returns.
         while let Some(frame) = open.pop() {
-            close(frame, &mut open, &mut roots);
+            close(frame, &mut open, &mut roots, &mut sat);
         }
 
-        let mut tree = fold_roots(roots);
-        compute_inclusive(&mut tree);
+        let mut tree = fold_roots(roots, &mut sat);
+        compute_inclusive(&mut tree, &mut sat);
+        self.saturated = sat;
         tree
     }
 }
@@ -684,5 +703,153 @@ mod tests {
         assert_eq!(tree.frame.function_name, "wasm[16]");
         assert_eq!(tree.frame.file_path, None);
         assert_eq!(tree.inclusive_cpu, 7);
+    }
+
+    /// #275: a counter driven to `u64::MAX` keeps saturating — no panic, no wrap — and the fold
+    /// now says which metric it clamped, so the figure can be reported as a floor.
+    #[test]
+    fn a_saturated_cpu_counter_is_flagged_and_still_clamped() {
+        let mut aggregator = ProfileAggregator::new();
+        let tree = aggregator.aggregate(
+            vec![
+                event(0, EventType::Call, 0, 0),
+                event(0, EventType::Step, u64::MAX, 5),
+                event(0, EventType::Step, 1, 5),
+                event(0, EventType::Return, 0, 0),
+            ],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(tree.exclusive_cpu, u64::MAX, "saturating, not wrapping");
+        assert_eq!(tree.exclusive_mem, 10, "the metric that fit is untouched");
+        let saturation = aggregator.saturation();
+        assert!(saturation.cpu && !saturation.memory, "{saturation:?}");
+        assert_eq!(saturation.metrics(), vec!["cpu"]);
+    }
+
+    /// The inclusive pass saturates on its own even when no single frame did: two children at
+    /// `u64::MAX / 2 + 1` each fit, their sum does not.
+    #[test]
+    fn a_counter_that_saturates_only_when_children_are_summed_is_flagged() {
+        let half = u64::MAX / 2 + 1;
+        let mut aggregator = ProfileAggregator::new();
+        let tree = aggregator.aggregate(
+            vec![
+                event(0, EventType::Call, 0, 0),
+                event(0, EventType::HostCall, 0, 0),
+                event(0, EventType::HostReturn, 0, half),
+                event(1, EventType::Call, 0, 0),
+                event(1, EventType::Step, 0, half),
+                event(1, EventType::Return, 0, 0),
+                event(0, EventType::Return, 0, 0),
+            ],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(tree.inclusive_mem, u64::MAX);
+        assert!(aggregator.saturation().memory);
+        assert!(!aggregator.saturation().cpu);
+    }
+
+    /// A normal fold flags nothing, and the flags belong to the latest fold only: a reused
+    /// aggregator does not carry an old run's saturation into a clean one.
+    #[test]
+    fn a_clean_fold_flags_nothing_even_after_a_saturated_one() {
+        let mut aggregator = ProfileAggregator::new();
+        aggregator.aggregate(
+            vec![
+                event(0, EventType::Call, 0, 0),
+                event(0, EventType::Step, u64::MAX, 0),
+                event(0, EventType::Step, 1, 0),
+            ],
+            &SourceMapper::unmapped(),
+        );
+        assert!(aggregator.saturation().any());
+
+        aggregator.aggregate(
+            vec![
+                event(0, EventType::Call, 0, 0),
+                event(0, EventType::Step, 40, 2),
+                event(0, EventType::Return, 0, 0),
+            ],
+            &SourceMapper::unmapped(),
+        );
+        assert!(!aggregator.saturation().any());
+        assert_eq!(aggregator.saturation().warning(), None);
+    }
+
+    /// #307: charging past `u64::MAX` saturates on CPU while memory gets its delta.
+    #[test]
+    fn charge_to_saturates_cpu_at_u64_max_and_still_adds_memory() {
+        let mut frame = open_node(empty_frame());
+        frame.exclusive_cpu = u64::MAX;
+        frame.exclusive_mem = 0;
+        let mut sat = Saturation::default();
+
+        charge_to(&mut frame, 1, 2, &mut sat);
+
+        assert_eq!(frame.exclusive_cpu, u64::MAX);
+        assert_eq!(frame.exclusive_mem, 2);
+    }
+
+    /// #308: closing a frame with no open parent records it as a root.
+    #[test]
+    fn close_with_empty_open_stack_pushes_the_frame_as_a_root() {
+        let mut roots: Vec<CallStackNode> = Vec::new();
+        let mut sat = Saturation::default();
+
+        close(open_node(empty_frame()), &mut [], &mut roots, &mut sat);
+
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].frame.function_name, "unsymbolized");
+    }
+
+    /// #309: merging adds exclusive counters from the incoming frame into the target.
+    #[test]
+    fn merge_adds_exclusive_cpu_mem_and_hostcalls() {
+        let mut into = open_node(empty_frame());
+        into.exclusive_cpu = 1;
+        into.exclusive_mem = 2;
+        into.exclusive_hostcalls = 3;
+
+        let mut from = open_node(empty_frame());
+        from.exclusive_cpu = 4;
+        from.exclusive_mem = 5;
+        from.exclusive_hostcalls = 6;
+
+        let mut sat = Saturation::default();
+        merge(&mut into, from, &mut sat);
+
+        assert_eq!(into.exclusive_cpu, 5);
+        assert_eq!(into.exclusive_mem, 7);
+        assert_eq!(into.exclusive_hostcalls, 9);
+    }
+
+    /// #310: inclusive CPU is the node's exclusive CPU plus its child's inclusive CPU.
+    #[test]
+    fn compute_inclusive_adds_child_costs_to_the_parent() {
+        let mut node = open_node(empty_frame());
+        node.exclusive_cpu = 10;
+        node.exclusive_mem = 20;
+        node.exclusive_hostcalls = 3;
+
+        let mut child = open_node(SourceFrame {
+            function_name: "child".to_string(),
+            file_path: None,
+            line_number: None,
+        });
+        child.exclusive_cpu = 5;
+        child.inclusive_cpu = 5;
+        child.exclusive_mem = 7;
+        child.inclusive_mem = 7;
+        child.exclusive_hostcalls = 2;
+        child.inclusive_hostcalls = 2;
+        node.children.insert("child".to_string(), child);
+
+        let mut sat = Saturation::default();
+        let totals = compute_inclusive(&mut node, &mut sat);
+
+        assert_eq!(totals, (15, 27, 5));
+        assert_eq!(node.inclusive_cpu, 15);
     }
 }

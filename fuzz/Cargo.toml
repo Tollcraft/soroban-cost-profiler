@@ -1,0 +1,30 @@
+[package]
+name = "soroban-cost-profiler-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+soroban-cost-profiler = { path = ".." }
+
+[[bin]]
+name = "source_map"
+path = "fuzz_targets/source_map.rs"
+test = false
+bench = false
+doc = false
+
+[[bin]]
+name = "folded"
+path = "fuzz_targets/folded.rs"
+test = false
+bench = false
+doc = false
+
+# Keep this crate out of the root workspace so `cargo test --workspace` does
+# not build libFuzzer targets.
+[workspace]

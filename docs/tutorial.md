@@ -134,12 +134,13 @@ soroban-cost-profiler \
 ```
 
 ```console
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  792
 ```
 
 ```console
 $ cat profile.folded
-wasm[0] 0
+wasm[0] 792
 ```
 
 Three things just happened, and one of them is easy to misread:
@@ -157,18 +158,21 @@ Three things just happened, and one of them is easy to misread:
   never `file:line`. Build the copy you profile with a profiling profile — `[profile.profiling]` with
   `inherits = "release"` and `debug = "line-tables-only"` — and keep `debug` out of `[profile.release]`: that
   is the profile whose output gets deployed, and mainnet bills for the extra bytes.
-  no function recorded any exclusive cost (cpu)
+  Top 1 functions by exclusive cost (cpu):
+    1. wasm[0]  792
   ```
 
   Note that it still profiles, and still exits `0`. A binary with no line tables is not a failed run; it is a
   run whose frames cannot be named.
-* **The cost column is `0`.** This is the part not to misread. `wasmi` 2.0 gives the tracer no
-  instruction-level hook, so what it can charge is one synthetic unit per *call boundary* — the call in and
-  the return out, two of them — and at the default `--sample-rate 1000` an accumulator that gains 1 per
-  boundary never reaches the threshold that emits an event. The zero is structural, not a measurement of
-  your contract being cheap.
+* **The cost is `792`, on one frame.** This is the part not to misread. `792` is measured: the engine fuel
+  `wasmi` charged for the call, read off its meter when the call returned — one unit per base instruction,
+  the unit Soroban's own `WasmInsnExec` model prices, and *not* a Soroban `CPU_INSN` (Soroban charges 4 of
+  those per unit). It is all on `wasm[0]` because the engine gives the tracer no program counter, so the
+  profile cannot yet say how much of it was `sum_squares` and how much `checksum`. An export that calls the
+  Soroban host is split at every host call; this one calls none, so it is one total.
 
-To see the tracer itself working, lower the rate until the boundaries become chargeable:
+The sample rate does not change that total — what sampling still holds when the call ends is charged to the
+frame the call closes — so `--sample-rate 1` writes the same file:
 
 ```sh
 soroban-cost-profiler --wasm …/ledger.wasm --fn total --sample-rate 1 --output sr1.folded
@@ -176,17 +180,16 @@ soroban-cost-profiler --wasm …/ledger.wasm --fn total --sample-rate 1 --output
 
 ```console
 Top 1 functions by exclusive cost (cpu):
-  1. wasm[0]  2
+  1. wasm[0]  792
 ```
 
 ```console
 $ cat sr1.folded
-wasm[0] 2
+wasm[0] 792
 ```
 
-That `2` is the two boundaries. It is a floor and a shape, not a budget reading: for the instructions the
-network will actually charge you, `soroban-budget-assert` (Tier 2) is the tool, and this profiler is for
-*where* to look once you know how much.
+That figure is a shape, not a budget reading: for the instructions the network will actually charge you,
+`soroban-budget-assert` (Tier 2) is the tool, and this profiler is for *where* to look once you know how much.
 
 ## 4. Understand the file before you open it
 
@@ -218,10 +221,10 @@ problem: check it is the `.folded` and not the `.wasm`.
 
 What you will see is **one bar filling the chart**: `wasm[0]`, the single frame every boundary lands in. That
 is the honest picture of today's engine. It is not a gap this repository can close with a flag: a per-frame
-tree needs a program counter at every step, and the engine this profiler runs on (`wasmi` 2.0) reports a cost
-event only at call boundaries — it has no instruction hook to expose, and no open issue here owns one. What
-the profiler *can* attribute is the boundary itself, which is why a real contract's host calls arrive as a
-second frame (`host[0]`) rather than a flat zero — see step 6.
+tree needs a program counter at every step, and the engine this profiler runs on (`wasmi` 2.0) reports none —
+it has no instruction hook to expose. What the profiler *can* attribute is the boundary itself and the fuel
+spent between boundaries, which is why a real contract's host calls arrive as a second frame (`host[0]`) beside
+the wasm that called them — see step 6.
 The viewer is not the missing half — it already draws any stack you give it. Once the same path arrives as
 `wasm[0];total;sum_squares`, the flamegraph is the point of the whole tool: the widest bar is where the
 instructions went, and Left Heavy is the panel that answers "what should I fix first".
@@ -277,21 +280,22 @@ tag in place, the same command runs:
 
 ```console
 $ soroban-cost-profiler --wasm target/wasm32-unknown-unknown/release/dummy_contract.wasm --fn memory_heavy_loop --args 429496729604 --output dummy.folded
-Top 1 functions by exclusive cost (cpu):
+Top 2 functions by exclusive cost (cpu):
   1. host[0]  125022
+  2. wasm[0]    4098
 
 $ echo $?
 0
 $ cat dummy.folded
-wasm[0] 0
+wasm[0] 4098
 wasm[0];host[0] 125022
 ```
 
 Two frames, and the difference between them is the whole point of profiling a contract like this one.
-`wasm[0]` is the contract's own body; it is `0` because the engine charges a call boundary to the callee, and
-every boundary this run crossed left the wasm into a host function. `wasm[0];host[0]` is those host calls —
-one `vec_new`, 100 `vec_push_back`, one `vec_len` — and asking for the call count instead of the cost makes
-the same shape explicit:
+`wasm[0]` is the contract's own body: `4098` units of engine fuel, read at each of its host calls and when it
+returned. `wasm[0];host[0]` is those host calls — one `vec_new`, 100 `vec_push_back`, one `vec_len` — costed in
+the host budget's own CPU instructions. The two are different meters, so read them side by side rather than
+adding them. Asking for the call count instead of the cost makes the same shape explicit:
 
 ```console
 $ soroban-cost-profiler --wasm …/dummy_contract.wasm --fn memory_heavy_loop --args 429496729604 --metric hostcalls --output host.folded
@@ -301,10 +305,9 @@ wasm[0];host[0] 102
 ```
 
 A pure-computation export of the same contract shows the other half: `--fn compute_heavy_loop --args
-42949672964` exits `0` and writes exactly `wasm[0] 0`, with the summary saying `no function recorded any
-exclusive cost (cpu)`. That is not a failure — a loop that never crosses into the host has no boundary for
-the engine to attribute, which is the same statement steps 2 and 3 make about a contract with no SDK
-dependency at all.
+42949672964` exits `0` and writes exactly `wasm[0] 70` — one frame, one total, because a loop that never
+crosses into the host has no boundary to split its fuel at, which is the same statement step 3 makes about a
+contract with no SDK dependency at all.
 
 A contract that reads the *chain* needs a ledger, and that is a flag rather than a missing feature:
 `--state` builds the host from a Soroban ledger snapshot before the contract is loaded. Here is the smallest
@@ -321,7 +324,8 @@ DebugInfo not available
 $ echo $?
 1
 $ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state fixtures/state/ledger.json --output mocked.folded
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2
 $ echo $?
 0
 ```
@@ -346,16 +350,20 @@ soroban-cost-profiler --wasm …/ledger.wasm --fn total --output after.folded
 soroban-cost-profiler compare before.folded after.folded
 ```
 
-A measured pair, from the two runs in step 3 (the second one with `--sample-rate 1`, so the "after" file has
-cost to report):
+A measured pair: `before.folded` is step 3's run, and `after.folded` the same command after changing
+`checksum`'s loop from `200` to `400` iterations and rebuilding:
 
 ```console
 $ soroban-cost-profiler compare before.folded after.folded
 Cost comparison, baseline → current (exclusive cost per function):
- wasm[0]  0  2  +2
- total    0  2  +2
+ wasm[0]   792  1567  +775
+ total     792  1567  +775
 1 of 1 functions changed cost, 0 unchanged
 ```
+
+Doubling one loop did not double the total, because the optimizer compiled the two bounds differently; the
+profile reports the code that ran, not the source you changed. A second run to an existing `--output` is
+refused rather than overwritten, so name a new file each time or pass `--force`.
 
 Rows are ranked by the size of the move. The last row is `total`, the **whole-profile sum**, which is the
 number you actually asked for — and here it collides with the export in step 2, which is also called `total`
@@ -365,7 +373,92 @@ counted in the tally line, so an empty table cannot be mistaken for a broken one
 `0` — bad news is still an answer. One thing to watch: a `.folded` file records no metric of its own, so both
 sides of a `compare` have to come from runs that agreed on `--metric` already. Nothing can check that for you.
 
-## 8. Where to go next
+## 8. Run against a ledger snapshot
+
+A contract that reads ledger info (sequence number, timestamp, network) needs a
+snapshot. Step 6 showed the short version; this section adds the refusal you
+meet when the snapshot names another protocol.
+
+The example uses the same 55-byte `reads_ledger.wasm` from step 6. If you do
+not have it, write it from the repository root:
+
+```sh
+python3 -c 'import pathlib; pathlib.Path("reads_ledger.wasm").write_bytes(bytes.fromhex("0061736d010000000105016000017e020701017801330000030201000711010d726561645f73657175656e636500010a0601040010000b"))'
+```
+
+Run it with the committed snapshot. The no-debug warning that stderr prints
+above the summary is elided here:
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state fixtures/state/ledger.json --output mocked.folded
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2
+$ echo $?
+0
+$ cat mocked.folded
+wasm[0] 2
+wasm[0];host[0] 0
+```
+
+The snapshot supplies sequence `500` and timestamp `1700000000`, and the run
+exits `0`. A snapshot can come from `soroban ledger json` or from
+`Env::to_ledger_snapshot_file` in an integration test.
+
+The snapshot's `protocol_version` must equal the protocol of the host this
+binary implements — `28` for this build. Change it to `29` and the run is
+refused before the contract is read:
+
+```sh
+sed 's/"protocol_version": 28/"protocol_version": 29/' fixtures/state/ledger.json > ledger29.json
+```
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state ledger29.json --output out.folded
+error: ledger29.json declares protocol 29 and this profiler's host implements 28. Cost tables differ between protocols, so a snapshot from another protocol is refused rather than silently re-stamped; set `protocol_version` to 28 only when the ledger really is that protocol.
+$ echo $?
+1
+$ ls out.folded
+ls: out.folded: No such file or directory
+```
+
+Exit `1` means the command could not run as asked. No `.folded` file is
+written, because pricing a protocol-29 contract with protocol-28 cost tables
+would report the wrong numbers under the given ledger. The host protocol and
+the live-network gap are measured in
+[spikes/03_protocol_parity.md](spikes/03_protocol_parity.md).
+
+## 9. When a contract traps
+
+Take the same `reads_ledger.wasm` and remove `--state`. The contract calls
+`get_ledger_sequence`, the host has no ledger, and the call traps. The
+no-debug warning is elided above the error:
+
+```console
+$ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --output blank.folded
+error: 'read_sequence' trapped: host function 'x.3' failed: HostError: Error(Context, InternalError)
+DebugInfo not available
+. The partial trace up to the trap is in blank.folded, and its costs are incomplete because the call never returned.
+$ echo $?
+1
+$ cat blank.folded
+wasm[0] 2
+wasm[0];host[0] 0
+```
+
+Two things happen on a trap:
+
+* The trace collected up to the trap is still written (`blank.folded` above).
+  Its costs are incomplete because the call never returned, so read it as what
+  ran before the failure.
+* The exit code is `1`: a contract that trapped did not finish the run you
+  asked for. This is the same exit code as a refused input; the `error:` text
+  tells the two apart.
+
+`-q` does not hide the error, and `--output -` still writes the partial trace to
+stdout and says so on stderr. [troubleshooting.md](troubleshooting.md) lists the
+trap messages symptom by symptom.
+
+## 10. Where to go next
 
 * A message you do not recognise, or a run whose output looks wrong:
   [docs/troubleshooting.md](troubleshooting.md) — every string this tool writes, symptom first.
@@ -378,3 +471,34 @@ sides of a `compare` have to come from runs that agreed on `--metric` already. N
 ```sh
 soroban-cost-profiler --help   # flags, the exit-code table, worked examples
 ```
+
+## Before and after compare
+
+`compare <BASE> <CURRENT>` reads two `.folded` files and prints the functions whose exclusive cost
+moved, biggest move first. It runs no contract and takes no `--wasm`. The implementation is in
+`src/formatter.rs:419` and the subcommand is declared at `src/main.rs:98`.
+
+Create two small profiles, then compare them:
+
+```console
+$ cat > before.folded <<'EOF'
+wasm[0];caller_of_heavy 1512612
+wasm[0];caller_of_heavy;memory_heavy_loop 448512
+wasm[0];legacy_pack 79210
+EOF
+$ cat > after.folded <<'EOF'
+wasm[0];caller_of_heavy 1200000
+wasm[0];caller_of_heavy;memory_heavy_loop 500001
+wasm[0];packed_reader 12000
+EOF
+$ soroban-cost-profiler compare before.folded after.folded
+Cost comparison, baseline → current (exclusive cost per function):
+ caller_of_heavy    1512612  1200000  -312612
+ legacy_pack          79210        0   -79210
+ memory_heavy_loop   448512   500001   +51489
+ packed_reader            0    12000   +12000
+ total              2040334  1712001  -328333
+4 of 4 functions changed cost, 0 unchanged
+```
+
+A regression is still a successful report: `compare` exits `0` even when it prints a `+` row.

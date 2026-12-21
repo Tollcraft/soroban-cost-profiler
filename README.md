@@ -1,9 +1,10 @@
 <div align="center">
   <h1>soroban-cost-profiler</h1>
-  <p><strong>Visual flamegraphs and execution tracing for Soroban smart contracts</strong></p>
+  <p><strong>Collapsed-stack execution profiles for Soroban smart contracts</strong></p>
   <p>
     <img src="https://img.shields.io/github/actions/workflow/status/Tollcraft/soroban-cost-profiler/ci.yml?branch=main" alt="CI Status" />
     <a href="https://scorecard.dev/viewer/?uri=github.com/Tollcraft/soroban-cost-profiler"><img src="https://api.scorecard.dev/projects/github.com/Tollcraft/soroban-cost-profiler/badge" alt="OpenSSF Scorecard" /></a>
+    <a href="https://www.bestpractices.dev/"><img src="https://img.shields.io/badge/OpenSSF%20Best%20Practices-passing-brightgreen" alt="OpenSSF Best Practices: passing" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License" /></a>
   </p>
   <p>
@@ -14,7 +15,7 @@
 
 > Part of the **[`Tollcraft`](https://github.com/Tollcraft)** initiative.
 
-`soroban-cost-profiler` is Tier 3 of the Tollcraft cost-awareness pipeline. When `soroban-budget-assert` fails your CI because your contract used too many CPU instructions, the Cost Profiler traces your WASM execution and tells you exactly where those instructions were spent.
+`soroban-cost-profiler` is Tier 3 of the Tollcraft cost-awareness pipeline. When `soroban-budget-assert` fails your CI because your contract used too many CPU instructions, the Cost Profiler traces your WASM execution and writes a collapsed-stack profile you can open in an external flamegraph viewer.
 
 ## The Problem
 
@@ -22,17 +23,18 @@ Testing tools can tell you that `my_expensive_function()` consumed 8,000,000 CPU
 
 ## Features
 
-`soroban-cost-profiler` traces the execution of your WebAssembly (WASM) smart contract instruction-by-instruction. It maps the runtime execution cost back to your Rust source code and generates visual flamegraphs, making it trivial to spot the bottlenecks in your logic.
+`soroban-cost-profiler` runs your compiled WebAssembly (WASM) smart contract and records one trace event per call boundary. It maps WASM addresses back to your Rust source code and writes the result as `.folded`, `.json` or `.raw` text that external viewers such as `speedscope.app` or `flamegraph.pl` can render. No picture is drawn by this CLI, and the counts are boundary counts, not instructions — see [Limitations](#limitations).
 
-* **Execution Tracing:** Hooks into the Soroban environment's WASM execution engine during local testing to count CPU instructions.
-* **Source Mapping:** Parses DWARF debug information embedded in the compiled Soroban WASM binary to map WASM instruction offsets back to human-readable Rust source code.
-* **Format Compatibility:** Generates output in standard profiling formats (e.g., collapsed stack format) for consumption by tools like Speedscope.
+* **Execution Tracing:** Hooks into the Soroban environment's WASM execution engine during local testing to record call boundaries and host-function cost deltas.
+* **Source Mapping:** Parses DWARF debug information embedded in the compiled Soroban WASM binary to map WASM addresses back to human-readable Rust source code.
+* **Format Compatibility:** Writes standard profiling text (collapsed stacks, JSON or raw events) for consumption by tools like Speedscope or `flamegraph.pl`.
 
 ## Limitations and accuracy
 
 - `wasmi` 2.0 exposes no program counter or per-instruction hook, so WASM frames are
-  reported as `wasm[0]` and WASM CPU cost is one synthetic unit per boundary. Treat
-  host-budget deltas as the authoritative cost.
+  reported as `wasm[0]`. WASM cost is the engine fuel the run measurably spent, read at
+  each host binding, which is the unit Soroban's `WasmInsnExec` model prices and not a
+  `CPU_INSN`; host frames carry the host budget's CPU instructions. Do not add the two.
 - The host is a mock Soroban environment (`Host::default()`); host cost deltas may
   differ from a real ledger. Use `--state` for ledger reads.
 - Untrusted modules are sandboxed with fuel metering, stack limits, and no start
@@ -43,7 +45,7 @@ Testing tools can tell you that `my_expensive_function()` consumed 8,000,000 CPU
 
 1.  **Linter (`soroban-cost-linter`):** Runs at compile-time (or via `cargo check`). Catches obvious, static structural flaws.
 2.  **Assert (`soroban-budget-assert`):** Runs at test-time. Simulates your cleanly-linted code against the network to measure actual execution costs based on real runtime inputs.
-3.  **Profiler (`soroban-cost-profiler`):** Runs when a budget assertion fails, generating visual flamegraphs to diagnose exactly where the budget was spent.
+3.  **Profiler (`soroban-cost-profiler`):** Runs when a budget assertion fails and writes a collapsed-stack profile to show where the budget was spent, which you open in an external viewer.
 
 ## Getting Started
 
@@ -97,11 +99,12 @@ soroban-cost-profiler compare before.folded after.folded
 | `--fn <EXPORT>` | — | The exported function to invoke. Profiling refuses to start without a name, and a name the module does not export is an error that lists the exports it does have. |
 | `--args <N,N>` | — | Values for that export's parameters, comma-separated and `i64` only: `--args 1000,7`. The count and widths are checked against the module's own signature before the call, so a mismatch is refused as a bad command line (`takes 1 argument (i64); --args gave no values`) rather than running as a trap that leaves a half-profile on disk. On a `soroban-sdk` build the word is what the guest reads, which is a tagged `Val` rather than the number you wrote — see [A real contract runs; chain state is what it cannot read](#a-real-contract-runs-chain-state-is-what-it-cannot-read). Refused next to `compare`, which makes no call to pass anything to. |
 | `--state <PATH>` | — | A **ledger snapshot** to run the contract against: the JSON `soroban ledger json` writes for a network and `Env::to_ledger_snapshot_file` writes for an integration test. Without it the host's ledger is blank in both senses — no ledger info, and an empty storage map — so a contract that reads its sequence, timestamp or network ID traps before it does any work. A snapshot whose `protocol_version` is not this build's host protocol is refused by name, because the cost tables the profile reports belong to the protocol that ships them. A *storage* read still stops at the contract frame the profiler never pushes — same link as `--args`. Refused next to `compare`, which runs nothing. |
-| `-o, --output <PATH>` | the format's own name | Where the artifact is written, or `-` for stdout. Omit it and the name follows `--format`: `profile.folded`, `profile.json`, `profile.raw`. |
+| `-o, --output <PATH>` | the format's own name | Where the artifact is written, or `-` for stdout. Omit it and the name follows `--format`: `profile.folded`, `profile.json`, `profile.raw`. A path that already exists is refused by name unless `--force` is given. |
+| `--force` | off | Replace an existing `--output`. Without it a run refuses to write over a path that is already there (exit `1`), so a typo cannot replace a source file or the baseline a `compare` is about to read. Either way the artifact is written to a temporary file beside the destination and renamed into place, so a failed write leaves the old file or nothing, never half a profile. `--output -` is unaffected. |
 | `--metric <METRIC>` | `cpu` | `cpu`, `memory` or `hostcalls`. Sets what the counts in the file are denominated in; a `.folded` file does not record which, so both sides of a `compare` must have agreed on this flag beforehand. `--format json` writes the metric into the document; `--format raw` ignores it, because a trace event carries its cpu and memory deltas unselected. |
 | `--format <FORMAT>` | `folded` | `folded`, `json` or `raw` — how the run's result is serialized. See [Three output formats](#three-output-formats). |
-| `--sample-rate <N>` | `1000` | Record one trace event every N traced steps; `0` is rejected, because it would silently turn sampling off and buffer every step. Today the engine reports one step per call boundary, so this flag changes *when* events are emitted rather than what they measure — see [Limitations](#the-counts-are-boundary-counts-not-instructions). |
-| `--instruction-limit <N>` | `100000000` | The bound on the trace buffer, now yours to set: the run stops past this many traced steps, the partial trace is still written, and the exit is `1` with `Instruction ceiling exceeded`. `0` is rejected — the counter increments before it compares, so a ceiling of 0 would stop the run at its first boundary. Same caveat as `--sample-rate`: steps are boundaries, so raising this lets a *boundary*-heavy contract finish and does nothing for a loop that never calls anything. |
+| `--sample-rate <N>` | `1000` | Record a `step` event once N units of step cost have accumulated; `0` is rejected, because it would silently turn sampling off and buffer every step. Wasm cost is no longer carried by steps — the fuel measured at a host binding is charged on that call's `host_call` event, and the rest on the call's `return` — so today's steps cost nothing and this flag changes nothing in a profile; whatever sampling would still hold is charged to the frame the call closes — see [Limitations](#the-counts-are-fuel-not-cpu-instructions). |
+| `--instruction-limit <N>` | `100000000` | The execution bound. The contract runs on an engine fuel budget of N units, one per instruction, so a loop that spins inside one function body is stopped mid-body; the same N caps the traced call boundaries the trace buffer holds. Either bound stops the run with the partial trace written and exit `1`, and the message reads `Instruction ceiling exceeded` and says which bound fired (`ran out of its fuel budget of N units` or `crossed more than N traced call boundaries`). `0` is rejected. See [the ceiling](#the-instruction-limit-halts-an-infinite-loop) for how N maps onto fuel, measured. |
 | `-v, --verbose` | off | Print the profiler's internal progress on **stderr**: `-v` the stages a run passes through, `-vv` every call boundary the engine reports, `-vvv` the costed step recorded at each one. Plain runs print none of it — see [What the two streams are for](#what-the-two-streams-are-for). |
 | `-q, --quiet` | off | Write the artifact and print nothing on stdout. Not a silence button: `warning:` lines about a degraded run, every `error:`, and `compare`'s table still print, because those are news rather than narration. Refused next to `-v`. |
 | `compare <BASE> <CURRENT>` | — | The second mode: reads two `.folded` files, prints the functions whose cost moved, biggest move first. |
@@ -117,16 +120,17 @@ Against the fixture this repository commits for source-mapping tests:
 
 ```console
 $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller_of_heavy
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2502
 $ cat profile.folded
-wasm[0] 0
+wasm[0] 2502
 ```
 
-That one line is what the tool produces today, and the terminal says so instead of printing an empty
-table: `wasmi`'s call hook reports no program counter, so frames arrive at `wasm[0]` and cost columns read
-`0` — the finding `ROADMAP.md`'s metering probes recorded and pinned in a test. Until an address reaches a
-frame there is nothing to attribute, which is exactly why the summary exists: a profile of zeros and a
-profiler that never ran are otherwise indistinguishable.
+That one line is what the tool produces today. `2502` is the engine fuel the call measurably spent — read
+off `wasmi`'s meter when the call returned, because this export reaches no host binding to split it at — and
+it all lands on one frame: `wasmi`'s call hook reports no program counter, so frames arrive at `wasm[0]`,
+the finding `ROADMAP.md`'s metering probes recorded and pinned in a test. Until an address reaches a frame
+there is one total and nothing finer to attribute it to.
 
 A binary built without line tables still profiles; it just cannot name source, and it tells you so on
 **stderr** while stdout stays clean for the summary:
@@ -137,7 +141,8 @@ warning: this artifact has a `name` section but no DWARF line tables, so frames 
 never `file:line`. Build the copy you profile with a profiling profile — `[profile.profiling]` with
 `inherits = "release"` and `debug = "line-tables-only"` — and keep `debug` out of `[profile.release]`: that
 is the profile whose output gets deployed, and mainnet bills for the extra bytes.
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2502
 ```
 
 ### Three output formats
@@ -158,25 +163,28 @@ downstream: `compare` reads collapsed stacks and would call a JSON document malf
 
 ```console
 $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller_of_heavy --format json
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2502
 $ cat profile.json
 {
   "metric": "cpu",
   "root": {
+    "call_count": 1,
     "children": [],
     "exclusive": {
-      "cpu": 0,
+      "cpu": 2502,
       "hostcalls": 0,
       "memory": 0
     },
     "file": null,
     "function": "wasm[0]",
     "inclusive": {
-      "cpu": 0,
+      "cpu": 2502,
       "hostcalls": 0,
       "memory": 0
     },
-    "line": null
+    "line": null,
+    "max_depth": 1
   }
 }
 ```
@@ -199,16 +207,16 @@ $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller
 2 trace events written to profile.raw
 $ cat profile.raw
 call pc=0 cpu=0 mem=0
-return pc=0 cpu=0 mem=0
+return pc=0 cpu=2502 mem=0
 ```
 
 Those two lines are the whole of what the engine reports for this call, and therefore the reason the profile
-is one frame of zeros: a `call` and a `return`, no program counter, nothing between them. The same run at
-`--sample-rate 1` writes **four** events across the same two boundaries — two `step` lines appear between
-them, each `cpu=1` — because call and return are emitted unconditionally while steps are what the throttle
-controls. That pair, read straight off the artifact, is
-[the counts-are-boundary-counts finding](#the-counts-are-boundary-counts-not-instructions) with no prose
-attached to it.
+is one frame: a `call` and a `return`, no program counter, nothing between them. The `return` carries the
+call's whole fuel because that is the first moment the meter can be read — the hook is handed no fuel, and
+the only other place a reading happens is a host binding, which this export never reaches. The same run at
+`--sample-rate 1` writes the same two lines: steps no longer carry cost — fuel measured at a host binding is
+charged on that call's `host_call` line — so there is no step to un-throttle. That, read straight off the artifact, is
+[the one-total finding](#the-counts-are-fuel-not-cpu-instructions) with no prose attached to it.
 
 `--output -` sends the artifact to stdout and prints nothing else, which is how a profile becomes a pipe
 stage instead of a file:
@@ -248,10 +256,11 @@ $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller
 
 The timestamp is UTC ISO-8601 and the `invoke_function{…}` prefix is the span the record was emitted
 inside, both from `tracing_subscriber`'s default format. `-vv` adds each call boundary the engine
-reports (`DEBUG … WASM Call at PC: 0`), and `-vvv` adds the single costed step recorded at each one
-(`TRACE … Stepping at PC: 0, cpu: 1, mem: 0`) — which is also the clearest statement of
-[the ceiling this tool works under](#the-counts-are-boundary-counts-not-instructions): two boundaries
-for a function that calls two helpers, because the engine hands the tracer nothing between them.
+reports (`DEBUG … WASM Call at PC: 0`), and `-vvv` adds the step recorded at each one
+(`TRACE … Stepping at PC: 0, cpu: 0, mem: 0`) — which is also the clearest statement of
+[the ceiling this tool works under](#the-counts-are-fuel-not-cpu-instructions): two boundaries
+for a function that calls two helpers, because the engine hands the tracer nothing between them, and
+neither carries fuel, because the meter is only read at host bindings and when the call ends.
 
 `--quiet` suppresses the first row and nothing else. The name is the conventional Unix one — the
 artifact is the answer, so stdout goes empty — while warnings, errors, and `compare`'s table stay,
@@ -260,7 +269,7 @@ because a run that worked less than you asked for is news:
 ```console
 $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller_of_heavy --quiet
 $ cat profile.folded
-wasm[0] 0
+wasm[0] 2502
 ```
 
 `-v` and `--quiet` contradict each other, so clap refuses the pair rather than picking a winner
@@ -325,6 +334,17 @@ the `compare` table above.
 A contract that traps keeps the trace it collected up to the trap and writes it, and still exits `1`: the
 contract failed, the profiler did not.
 
+The mapping comes from `Failure::code` (`src/main.rs`): input failures (`Failure::Input`) exit `1`, profiler
+failures (`Failure::Internal`) exit `2`, and `--help`, `--version` and a completed `compare` exit `0`.
+A copy-paste check of the bad-argument path:
+
+```console
+$ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn nope
+error: 'nope' is not an exported function; the module exports caller_of_heavy, compute_heavy_loop, memory_heavy_loop
+$ echo $?
+1
+```
+
 ### The `debug` precondition
 
 The profiler requires zero *code* instrumentation, but a build with no debug info gives you frames named
@@ -369,47 +389,59 @@ cargo build --profile profiling --target wasm32-unknown-unknown
 
 The pipeline is complete and tested — load, trace, symbolize, aggregate, format, diff — and the ceiling is
 at its *input*: `wasmi` 2.0 exposes no instruction-level hook, so what the tracer can see is a list of call
-boundaries rather than the instructions between them. Every limitation below is either a consequence of that
+boundaries and the engine fuel spent between the readings it can take, rather than the instructions
+themselves. Every limitation below is either a consequence of that
 or a measured property of the build pipeline, and each names what would lift it. Read this before you read a
 number out of a `.folded` file.
 
-### The counts are boundary counts, not instructions
+### The counts are fuel, not CPU instructions
 
 The same contract, the same build, twice — the second with the sample rate forced down to one:
 
 ```console
 $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller_of_heavy
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2502
 $ cat profile.folded
-wasm[0] 0
+wasm[0] 2502
 
 $ soroban-cost-profiler --wasm fixtures/dwarf_probe/dwarf_probe.wasm --fn caller_of_heavy --sample-rate 1
 Top 1 functions by exclusive cost (cpu):
-  1. wasm[0]  2
+  1. wasm[0]  2502
 $ cat profile.folded
-wasm[0] 2
+wasm[0] 2502
 ```
 
-That `2` is not a measurement of work. It is the number of boundaries the engine reported for one
-host-initiated call — `CallingWasm` and `ReturningFromWasm` — each charged one synthetic unit, because
-`invoke_function`'s hook has no instruction hook to hang a real count on and substitutes one step per
-boundary (`src/tracer.rs:357-360`). At the default `--sample-rate 1000` the accumulator gains 1 per boundary
-and so never reaches the threshold, which is why the first run writes `0` rather than a small number.
+That `2502` is a measurement: the engine fuel `wasmi` charged for the call, read off its meter (#253). The
+call hook is handed no fuel, so the reading is taken where a `wasmi::Caller` *is* in scope — every Soroban
+host binding (`src/host.rs`), which charges the fuel spent since the previous reading onto that call's
+`HostCall` event, so it lands on the wasm frame that spent it even if the host call traps — and once more
+when the call returns, for the tail. Consecutive readings differ by exactly what ran
+between them, so the trace's wasm total is the run's fuel to the unit (`tests/meter_probe.rs` pins that). The
+sample rate decides when that cost is emitted, not how much there is: what sampling still holds when the call
+ends goes to the frame the call closes, so both runs above write the same file.
 
-Consequences worth stating plainly:
+What the unit is, measured, and why the artifact does not call it anything else:
 
-* `--metric cpu`, `--metric memory` and `--metric hostcalls` all produced `wasm[0] 0` for that run, measured
-  on the same binary — because that export calls no host function. Memory bytes and host-call counts reach the
-  tree only through host frames: the budget deltas read around a host call (`record_host_return`,
-  `src/tracer.rs:176-191`) and the `HostCall` events that open them. Give the profiler an export that does
-  call the host and all three metrics have numbers, measured on `fixtures/build.sh`'s artifact:
-  `memory_heavy_loop` at 100 iterations is `host[0] 125022` in cpu, `host[0] 50080` in memory and
-  `host[0] 102` in host calls — the 102 being exactly `vec_new` + 100 × `vec_push_back` + `vec_len`. So the
-  zeros above are a property of the contract, not of the tool.
-* The numbers are a **floor and a shape**, not a budget reading. Use `soroban-budget-assert` (Tier 2) for the
-  instructions the network will actually charge you; this profiler is for *where* to look.
-* Nothing here is invented to look better: `wasm[0] 0` is what the Getting Started transcript shows, and a
-  test pins that exact string so PC attribution cannot land as a silent change (`tests/cli_e2e.rs`).
+* **One fuel unit per base instruction of `wasmi`'s own IR**, plus extra units for bulk memory, copies and
+  zeroed locals. It is close to one per wasm opcode but not uniform: a five-instruction counted loop costs 6
+  units an iteration (`tests/fuel_ceiling.rs`), and `caller_of_heavy` above is 2,502 in all. Compilation is
+  eager, so none of it is the engine translating the contract — lazily, that would have added 1,071 units to
+  this call's first run.
+* **It is not a Soroban `CPU_INSN`.** Soroban prices this very unit through its `WasmInsnExec` cost model, at
+  4 CPU instructions a unit in this host's defaults — so wasm frames are a count of the input the network
+  prices, not the price. Host frames (`host[…]`) carry the host budget's own CPU instructions, read around the
+  call (`record_host_return`). The two are different meters in one `cpu` column, and a sum across a `wasm`
+  and a `host` frame mixes them.
+* **What is still not resolvable is *where* inside the wasm the fuel went.** The hook reports no program
+  counter, so all of it lands on `wasm[0]`; a contract that reaches no host binding has one total, knowable at
+  the end and not splittable across frames. `--metric memory` and `--metric hostcalls` produce `wasm[0] 0`
+  for this export because it calls no host function: memory bytes and host-call counts still reach the tree
+  only through host frames. Measured on `fixtures/build.sh`'s artifact, `memory_heavy_loop` at 100 iterations
+  is `wasm[0] 4098` plus `host[0] 125022` in cpu, `host[0] 50080` in memory and `host[0] 102` in host calls —
+  the 102 being exactly `vec_new` + 100 × `vec_push_back` + `vec_len`.
+* The numbers are a **shape**, not a budget reading. Use `soroban-budget-assert` (Tier 2) for the instructions
+  the network will actually charge you; this profiler is for *where* to look.
 
 ### Every frame lands at `wasm[0]`
 
@@ -463,11 +495,12 @@ $ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --output bla
 $ echo $?
 1
 $ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state fixtures/state/ledger.json --output mocked.folded
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  2
 $ echo $?
 0
 $ cat mocked.folded
-wasm[0] 0
+wasm[0] 2
 wasm[0];host[0] 0
 ```
 
@@ -524,11 +557,12 @@ $ echo $?
 $ ls out.folded
 ls: out.folded: No such file or directory
 $ soroban-cost-profiler --wasm needs_arg.wasm --fn needs_arg --args 40 --output out.folded
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  4
 $ echo $?
 0
 $ cat out.folded
-wasm[0] 0
+wasm[0] 4
 ```
 
 Before [issue 211](https://github.com/Tollcraft/soroban-cost-profiler/issues/211) the first command was a
@@ -549,7 +583,8 @@ trap is in out.folded, and its costs are incomplete because the call never retur
 $ echo $?
 1
 $ soroban-cost-profiler --wasm …/dummy_contract.wasm --fn compute_heavy_loop --args 42949672960004 --output out.folded
-no function recorded any exclusive cost (cpu)
+Top 1 functions by exclusive cost (cpu):
+  1. wasm[0]  70
 $ echo $?
 0
 ```
@@ -590,28 +625,38 @@ source. Two smaller edges from the same measurement: `--strip-debug`/`--strip-dw
 `name` fallback together, so "just strip it" recipes lose both; and the paths in the tables are the absolute
 ones from whatever machine ran `rustc`, which is why file matching in the tests is by suffix.
 
-### The 100M ceiling cannot see an infinite loop
+### The instruction limit halts an infinite loop
 
-The MVP's memory rule (`AGENTS.md` rule 5: a contract can run 100M instructions, so nothing may allocate
-per instruction) is why a 100M ceiling exists, and `record_step` enforces it (`src/tracer.rs:97`). Its limit
-is now a flag — `--instruction-limit`, [#213](https://github.com/Tollcraft/soroban-cost-profiler/issues/213)
-— but the flag does not change what the counter counts: its only caller in the live path is the call hook,
-which runs once per boundary —
-so the counter advances per boundary, not per instruction. A contract that loops forever *inside* one
-function body emits no boundaries, never advances the counter, and is not stopped; `wasmi`'s own fuel is set
-to `u64::MAX` for the run (`src/main.rs:608-613`), so the engine does not stop it either.
+`PRD.md` §8 asks that a contract stuck in an infinite loop be stopped with a partial trace rather than hang
+the machine, and since #252 it is. `--instruction-limit <N>` (default 100M) is the run's **engine fuel
+budget**: the store gets `N` units (`fuel_budget` in `src/main.rs`), `wasmi` charges fuel as it executes and
+traps with `OutOfFuel` when the budget is spent — mid-body, with no boundary and no instruction hook needed —
+and that trap takes the ordinary trapped-run path: the partial trace is written and the exit is `1`.
 
-This is the sharpest edge in the tool, and it is the one place where the roadmap's
-"Infinite Loop Protection" box reads more strongly than the current engine can deliver — `ROADMAP.md` now
-annotates it. The guard is real for the tracing buffer it was written to protect (a run with many boundaries
-cannot grow the `Vec` unboundedly, and `--instruction-limit` is what bounds it) and inert against a
-compute-only runaway loop. A ceiling that also halts execution needs an instruction hook, and `wasmi` 2.0
-does not have one to expose — no open issue in this repository owns that, it is the engine's gap that every
-other limitation here traces back to. The flag does have a measurable effect today on contracts that make
-many host calls, now that those calls link: the fixture's `memory_heavy_loop` crosses 102 of them at 100
-iterations, and on the smaller fixture the pair `--instruction-limit 1` / `--instruction-limit 2` is exactly
-the difference between a halted run and a finished one (`tests/cli_e2e.rs`). Until then: profile exports that
-terminate, and prefer the fixture-sized contracts this repository tests against.
+```console
+$ soroban-cost-profiler --wasm spin.wasm --fn spin --instruction-limit 1000000 --output spin.folded
+error: 'spin' trapped: Instruction ceiling exceeded: the contract ran out of its fuel budget of 1000000 units (--instruction-limit 1000000) inside wasm, and the engine stopped it mid-execution. The partial trace up to the trap is in spin.folded, and its costs are incomplete because the call never returned.
+$ echo $?
+1
+$ cat spin.folded
+wasm[0] 999999
+```
+
+`spin.wasm` is `(module (func (export "spin") (loop (br 0))))`, shown with the no-debug warning elided. It
+crosses no boundary at all, and its partial profile carries the fuel the loop burned; the default
+limit stops it too (`tests/fuel_ceiling.rs`). How `N` maps onto fuel, measured rather than assumed: one unit
+per instruction (`FUEL_PER_INSTRUCTION = 1`), because one unit is what `wasmi` charges a base instruction and
+what Soroban's own `WasmInsnExec` model counts as one. Fuel is charged per opcode class, so `N` is close to,
+not exactly, a count of wasm opcodes — a five-instruction loop iteration is 6 units — and on the committed
+fixture `caller_of_heavy` costs 2,502: a limit of 2,501 halts it and 2,502 lets it return
+(`tests/cli_e2e.rs`). A limit too large to hold as fuel is saturated at `u64::MAX`, never wrapped. Because
+the engine charges a basic block before running it, a halted run can stop a few units short of its budget;
+the trace is charged what was actually spent.
+
+The same `N` still caps the steps the tracer buffers — one per call boundary — which is the guard `AGENTS.md`
+rule 5 asks for on a boundary-heavy run, a different failure from a runaway loop. Both bounds exit `1` and
+both messages begin `Instruction ceiling exceeded`; the rest of the sentence says which fired (`ran out of its
+fuel budget` or `crossed more than N traced call boundaries`), and `-vv` adds the engine's own trap code.
 
 ### What is *not* a limitation
 

@@ -393,6 +393,26 @@ mod tests {
         });
     }
 
+    /// #379: `degenerate_sample` on the committed `dwarf_probe` build is `Some((missing_or_duplicate,
+    /// sampled))` with a positive `sampled`, and the pair is the one this fixture's line tables give.
+    ///
+    /// The fixture's three function bodies are 14, 139 and 7 bytes; sampling every tenth address is
+    /// `2 + 14 + 1 = 17` addresses, and 7 of them repeat a line an earlier sample already claimed (a
+    /// loop body spans only a few source lines), so nothing is missing. The same pair is also checked
+    /// from the facade in `source_map/mod.rs`; this is the test beside the function that computes it.
+    #[test]
+    fn degenerate_sample_on_the_dwarf_probe_counts_17_samples_and_7_repeats() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("the fixture carries DWARF");
+
+        let sample = mapper.degenerate_sample();
+
+        assert!(
+            matches!(sample, Some((_, sampled)) if sampled > 0),
+            "a binary with code and DWARF has something to sample, got {sample:?}"
+        );
+        assert_eq!(sample, Some((7, 17)));
+    }
+
     #[test]
     fn unreadable_dwarf_is_reported_rather_than_panicking() {
         // Present-but-nonsense sections: `gimli` rejects them, and Phase 5's CLI needs that to be
@@ -758,5 +778,51 @@ mod tests {
         let payload = [uleb(u64::MAX), uleb(1), vec![0x00]].concat();
 
         assert_eq!(CodeMap::parse(&payload, 0), None);
+    }
+
+    #[test]
+    fn code_map_to_code_address_pins_base_and_end_boundaries() {
+        let map = CodeMap {
+            base: 10,
+            len: 5,
+            bodies: vec![],
+        };
+        assert_eq!(map.to_code_address(10), Some(0));
+        assert_eq!(map.to_code_address(14), Some(4));
+        assert_eq!(map.to_code_address(15), None);
+        assert_eq!(map.to_code_address(9), None);
+    }
+
+    #[test]
+    fn not_wasm_error_display_pins_header_guidance() {
+        let text = SourceMapError::NotWasm.to_string();
+        assert!(text.starts_with("not a WebAssembly module: expected the 8-byte header"));
+    }
+
+    #[test]
+    fn code_map_parse_pins_empty_bodies_for_zero_byte_payload() {
+        let map = CodeMap::parse(&[0x00], 0).expect("zero bodies is valid");
+        assert!(map.bodies().is_empty());
+    }
+
+    #[test]
+    fn load_dwarf_with_no_dwarf_sections_is_empty() {
+        let sections = WasmSections::parse(b"\0asm\x01\0\0\0").expect("minimal wasm header");
+        let dwarf = load_dwarf(&sections);
+        assert!(
+            dwarf
+                .debug_info
+                .units()
+                .next()
+                .expect("empty debug_info reader")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn resolve_14_pins_wrapping_add_without_hash() {
+        let mapper = SourceMapper::new(DWARF_PROBE).expect("fixture DWARF");
+        let frame = mapper.resolve(14).into_iter().next().expect("frame at 14");
+        assert_eq!(frame.function_name, "<u64>::wrapping_add");
     }
 }

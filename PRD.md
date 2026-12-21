@@ -2,7 +2,9 @@
 
 ## 1. Product Overview
 **Name:** `soroban-cost-profiler`
-**Tagline:** Visual flamegraphs and execution tracing for Soroban smart contracts.
+**Tagline:** Collapsed-stack execution profiles for Soroban smart contracts.
+
+> **It ships as text output.** The shipped tool writes `.folded`, `.json` and `.raw` files and renders no pictures; external viewers draw the flamegraph. See README's Limitations section.
 **Role in Tollcraft Suite:** Tier 3 - Diagnostic (The "Why"). It complements Tier 1 (Static Analysis via `soroban-cost-linter`) and Tier 2 (Runtime Measurement via `soroban-budget-assert`).
 
 ## 2. Who is this for? (Target Audience)
@@ -17,15 +19,19 @@ Currently, developers can use `soroban-budget-assert` to determine *if* their co
 
 ### 4.1. Execution Tracing
 * **WASM Instrumentation:** The tool must be able to hook into the Soroban environment's WASM execution engine during local testing to count the exact number of CPU instructions, memory allocations, and host function calls executed per function.
+  > *Status:* the current engine (`wasmi` 2.0) has no instruction hook, so counts are call-boundary counts. Exact instruction costing is tracked in [#252](https://github.com/Tollcraft/soroban-cost-profiler/issues/252) and [#253](https://github.com/Tollcraft/soroban-cost-profiler/issues/253).
 * **Granularity:** Tracing must be precise enough to distinguish between different contract function calls and internal Rust functions.
+  > *Status:* today the call hook reports no program counter, so frames land at `wasm[0]` and only host frames are attributed; see README's Limitations section.
 
 ### 4.2. Source Mapping
 * **DWARF Debug Info Resolution:** The tool must parse the DWARF debug information embedded in the compiled Soroban WASM binary.
+  > *Status:* `SourceMapper` resolves DWARF and the `name` fallback; today's trace does not yet ask it for addresses other than `0`.
 * **WASM-to-Rust Translation:** It must accurately map the raw WASM instruction offsets back to the human-readable Rust source code lines and function names.
 
 ### 4.3. Visual Output Generation
 * **Format Compatibility:** The profiler must generate output in standard profiling formats (e.g., collapsed stack format) that can be immediately consumed by popular visualization tools like `inferno`, `speedscope`, or standard `flamegraph` generators.
 * **Cost Dimensions:** It should allow developers to generate flamegraphs based on different dimensions (e.g., CPU instructions, memory allocated, host function calls).
+  > *Status:* `--metric` selects `cpu`, `memory` or `hostcalls`; host-frame costs are real deltas, while the synthetic boundary step stands in for wasm instructions.
 
 ### 4.4. Developer Experience
 * **Standalone Execution:** The tool runs as a standalone CLI against the compiled WASM binary (e.g., `soroban-cost-profiler --wasm target/.../contract.wasm --fn profile_setup`). 

@@ -1,0 +1,74 @@
+name: Fuzz smoke
+
+# Bounded fuzz run on changes to the two parsers, their fuzz targets or the
+# seeds. Each target gets a fixed wall-clock budget so the job cannot hang CI.
+# A panic fails the job and the crash input is kept as a workflow artifact.
+
+on:
+  pull_request:
+    paths:
+      - "fuzz/**"
+      - "src/source_map/**"
+      - "src/formatter.rs"
+      - "docs/fuzzing.md"
+      - ".github/workflows/fuzz-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, pinned 2026-12-17
+        with:
+          toolchain: nightly
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # pinned
+        with:
+          tool: cargo-fuzz
+
+      - name: Seed corpus from committed fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/corpus/source_map fuzz/corpus/folded
+          cp fixtures/dwarf_probe/dwarf_probe.wasm fuzz/corpus/source_map/dwarf_probe.wasm
+          cp tests/traces/*.folded fuzz/corpus/folded/
+
+      - name: Fuzz source_map for 30 seconds
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fuzz run --fuzz-dir fuzz --target x86_64-unknown-linux-gnu source_map -- -max_total_time=30 -rss_limit_mb=2048
+
+      - name: Fuzz folded for 30 seconds
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fuzz run --fuzz-dir fuzz --target x86_64-unknown-linux-gnu folded -- -max_total_time=30 -rss_limit_mb=2048
+
+      - name: Keep crash inputs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/**
+          if-no-files-found: ignore
+          retention-days: 7

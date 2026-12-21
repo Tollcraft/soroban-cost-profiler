@@ -6,13 +6,13 @@
 * **Language:** Rust
 * **Execution & Tracing:** `wasmi` (engine) + `soroban-env-host` (the host functions a contract imports; `soroban-ledger-snapshot` reads a `--state` file into it)
 * **Source Mapping:** `gimli` / `addr2line` (parsing DWARF `.debug_info` & `.debug_line`)
-* **Visualization:** `inferno` (SVG flamegraph generation)
+* **Visualization:** text output only (`.folded`, `.json`, `.raw`); external tools such as `speedscope.app`, `flamegraph.pl` or `inferno` render it
 
 ## 2. The Profiling Pipeline
-1. **Tracer:** Intercepts `wasmi` execution to emit `TraceEvent`s at every instruction or function boundary.
+1. **Tracer:** Intercepts `wasmi` call boundaries (and host calls) to emit `TraceEvent`s; one synthetic step per boundary, since `wasmi` 2.0 has no instruction hook.
 2. **Aggregator:** Accumulates events into a logical call stack tree, computing inclusive/exclusive costs.
 3. **Source Mapper:** Translates raw WASM program counters (PCs) in the tree to human-readable Rust source lines using DWARF.
-4. **Formatter:** Serializes the resolved tree into a collapsed stack format and renders an SVG via `inferno`.
+4. **Formatter:** Serializes the resolved tree into `.folded`, `.json` or `.raw` text. It does not render a picture; external tools read the folded file.
 
 ## 3. Key Data Models
 * **`TraceEvent`**: Raw data from the engine. `(pc, cost_delta, event_type)`
@@ -23,11 +23,11 @@
 * **Zero-Code-Instrumentation:** The profiler must work on compiled WASM without developers adding tracing macros. However, they *must* configure `[profile.profiling] inherits = "release", debug = "line-tables-only"` in their `Cargo.toml` to preserve DWARF data safely.
 * Cost Metric:** Primary metric is Soroban CPU instructions, but the architecture must support memory allocations as a secondary dimension.
 * **Deterministic Output:** Tracing must be fully deterministic based on the WASM execution rules of the Soroban environment.
-* **Standard Formats:** Output must be compatible with standard folded-stack formats to allow users to use custom renderers (e.g., speedscope) if they prefer them over the built-in SVG generator.
+* **Standard Formats:** Output must be compatible with standard folded-stack formats so users can view it in their own renderer (e.g., speedscope or `flamegraph.pl`); there is no built-in SVG generator.
 
 ## 5. Hard Questions (What Could Break?)
 * **DWARF vs. Optimizations:** Soroban contracts must be profiled in `--release` to get accurate costs, but release optimizations (inlining/LTO) destroy source mapping. The flamegraph might point to inaccurate or "unknown" lines.
-* **Host Function Attribution Limits:** Most costs occur inside native Host Functions (like crypto). The public `Budget` API only yields cumulative totals per `CostType` for the run, not per-call-site attribution. Unless we tap into unstable internal hooks (`invocation_metering`), flamegraphs may show opaque blocks for host calls.
+* **Host Function Attribution Limits:** Most costs occur inside native Host Functions (like crypto). The public `Budget` API only yields cumulative totals per `CostType`, so a host call is costed as the budget delta read around it — one opaque `host[…]` block per call site, not a breakdown inside it — unless we tap into unstable internal hooks (`invocation_metering`). The wasm between host calls is costed separately, from `wasmi` fuel deltas read at the host bindings (#253): a different meter (fuel, which Soroban prices at 4 CPU instructions a unit), never added into the host delta, and still not splittable across wasm frames without a program counter.
 * **Tracing Overhead (OOM):** Buffering 100M 32-byte events consumes ~3.2GB of RAM (up to 6.4GB during reallocation) causing CI crashes. We strictly use sampled/boundary tracing instead of 1:1 instruction buffering.
 * **Upstream Breakage:** Hooking into `wasmi` or `soroban-env-host` internals (like `invocation_metering`) means any major upstream update by Stellar will break the profiler.
 * **Stripped WASM Binaries:** Soroban developers naturally strip debug info. If they forget to enable `debug = "line-tables-only"`, the tool falls back to raw WASM function indices. NOTE: Enabling debug info does *not* fix the LTO/mangling risk above—both are additive. Downstream tools (`wasm-opt`) may also strip this regardless of Cargo config.

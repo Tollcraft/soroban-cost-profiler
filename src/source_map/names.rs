@@ -340,4 +340,26 @@ mod tests {
         );
         assert_eq!(demangle_symbol(""), None, "an empty name keys nothing");
     }
+
+    #[test]
+    fn name_section_parse_returns_none_without_name_section() {
+        let sections = WasmSections::parse(b"\0asm\x01\0\0\0").expect("minimal wasm header");
+        assert_eq!(NameSection::parse(&sections), None);
+    }
+
+    #[test]
+    fn name_at_pins_present_missing_and_out_of_bounds_indices() {
+        let section = NameSection {
+            names: vec![Some("a".into()), None],
+        };
+        assert_eq!(section.name_at(0), Some("a".to_string()));
+        assert_eq!(section.name_at(1), None);
+        assert_eq!(section.name_at(2), None);
+    }
+
+    #[test]
+    fn read_function_names_pins_empty_and_missing_record_bodies() {
+        assert_eq!(read_function_names(&[0x00], 0, &mut []), Some(()));
+        assert_eq!(read_function_names(&[0x01], 0, &mut []), None);
+    }
 }
