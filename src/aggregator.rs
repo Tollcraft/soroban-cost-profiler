@@ -391,6 +391,16 @@ mod tests {
         assert!(node.children.is_empty());
     }
 
+    /// #304: an empty aggregation result is explicitly unsymbolized.
+    #[test]
+    fn empty_frame_is_unsymbolized_without_source_location() {
+        let frame = empty_frame();
+
+        assert_eq!(frame.function_name, "unsymbolized");
+        assert!(frame.file_path.is_none());
+        assert!(frame.line_number.is_none());
+    }
+
     #[test]
     fn a_call_and_return_pair_becomes_one_frame_holding_every_step_cost() {
         let tree = aggregate(vec![
