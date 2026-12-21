@@ -2317,6 +2317,67 @@ mod tests {
         assert!(error.contains("nope.folded"), "{error}");
     }
 
+    /// #370: `profile` on a `Cli` with no `--wasm` is an input failure that names the flag, and it
+    /// fails before anything is written.
+    ///
+    /// Unreachable from a real command line (`subcommand_negates_reqs` keeps `--wasm` required), but
+    /// `Cli` is public and the stage tests call `profile` directly, so the answer is pinned.
+    #[test]
+    fn profile_without_a_wasm_path_is_an_input_failure_naming_the_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("out.folded");
+        let cli = Cli {
+            wasm: None,
+            ..cli(output.clone(), fixture(), "caller_of_heavy")
+        };
+
+        match profile(&cli) {
+            Err(Failure::Input(message)) => assert!(
+                message.starts_with("--wasm is required"),
+                "the failure must lead with the flag, got: {message}"
+            ),
+            other => panic!("expected Err(Failure::Input(..)), got {other:?}"),
+        }
+        assert!(!output.exists(), "a refused run must not leave an artifact");
+    }
+
+    /// #369: with no `--state`, `ledger_host` is the blank mock ledger and not a failure.
+    ///
+    /// "Blank" is read the way `src/state.rs` reads it: a default host has no `LedgerInfo`, so the
+    /// host function a contract would call for the ledger sequence is refused with the host's
+    /// internal-error status. A host built from a snapshot answers that call instead (see
+    /// `a_mocked_ledger_answers_the_read_a_blank_one_refuses`), so the refusal is what tells the
+    /// two hosts apart, and it has to be the one `Host::default()` itself gives.
+    #[test]
+    fn ledger_host_without_state_is_the_blank_mock_ledger() {
+        use soroban_env_host::Env;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cli = cli(dir.path().join("out.folded"), fixture(), "caller_of_heavy");
+        assert_eq!(
+            cli.state, None,
+            "the case under test is a Cli with no --state"
+        );
+
+        let host = ledger_host(&cli).expect("no --state is the blank ledger, not an error");
+
+        let refused = Env::get_ledger_sequence(&host)
+            .expect_err("a blank ledger has no ledger info to answer with")
+            .to_string();
+        assert!(
+            refused.contains("Error(Context, InternalError)"),
+            "{refused}"
+        );
+        let blank = Env::get_ledger_sequence(&Host::default())
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            refused, blank,
+            "it is the same host `Host::default()` gives"
+        );
+    }
+
     /// `--wasm` beside `compare` states two intentions at once, and whichever answer the tool picked
     /// it would pick silently: the files are what was asked about, the contract is what was named.
     /// Refused rather than guessed, and still an input error — it is the command line to fix.
@@ -2442,6 +2503,20 @@ mod tests {
             "past the deepest notch the count saturates the meaning, not the level"
         );
         assert_eq!(log_level(true, 0), LevelFilter::ERROR);
+    }
+
+    /// #375: the three cases the issue names, written out one by one: the default a plain run gets,
+    /// one notch in the middle of the ladder, and `--quiet` beside a verbosity count.
+    ///
+    /// The table test above walks every notch; this one is the readable statement of the cases a
+    /// reviewer checks against `log_level`. The last is the one the table never reaches: clap
+    /// refuses `-v --quiet` together, but `log_level` takes plain values and a `Cli` built in code
+    /// can carry both, so the quiet answer wins and that is pinned rather than implied.
+    #[test]
+    fn log_level_pins_the_default_a_middle_notch_and_quiet_over_verbose() {
+        assert_eq!(log_level(false, 0), LevelFilter::WARN);
+        assert_eq!(log_level(false, 2), LevelFilter::DEBUG);
+        assert_eq!(log_level(true, 3), LevelFilter::ERROR);
     }
 
     /// `-v --quiet` states two intentions about output at once, and clap refuses rather than

@@ -1,0 +1,105 @@
+# cargo-deny policy for soroban-cost-profiler (#280).
+#
+# This is the dependency gate malware-scan.yml deliberately is not: that
+# workflow fails only on known-malicious (MAL-) OSV advisories, while this
+# one fails on ordinary RustSec vulnerabilities, license violations and
+# unknown sources. Run it the way CI does:
+#
+#   cargo deny --all-features --locked check
+#
+# Vendored exception: Cargo.toml patches crates-io `ed25519-dalek` to
+# vendor/ed25519-dalek-2.1.1. The patch exists because the crates.io
+# resolver otherwise picks ed25519-dalek 3.0.x for soroban-env-host, whose
+# rand_core traits are incompatible with soroban-env-host's testutils code.
+# A path patch has no registry source, so [sources] never sees it; its
+# license (BSD-3-Clause) is in the allow list below like every other
+# crate's. Do not remove the patch here: #262's dependency work revisits
+# it, and this file only documents it until then.
+
+[advisories]
+# Vulnerabilities fail by default. The informational classes fail too:
+# an unmaintained or unsound crate entering the tree is a policy event,
+# not background noise. Expired ignores fail, so exceptions cannot rot.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+# A new RustSec vulnerability fails the check. The three advisory ignores below are
+# the advisories already present in the lockfile when this gate landed;
+# each names why it cannot be fixed inside #280 (which may not change
+# runtime dependencies) and when to revisit. An ignore without a reason
+# and a revisit path does not belong in this list.
+ignore = [
+    # crypto-bigint 0.5.5, transitive via elliptic-curve (k256/p256)
+    # through soroban-env-host. The fix is crypto-bigint 0.7.9, a major
+    # bump no crate in the current tree can take; it clears when the
+    # soroban-env-host tree moves, tracked by #262. This tool profiles
+    # untrusted WASM locally and holds no secrets of its own, so the
+    # timing side channel has no secret here to leak in the meantime.
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 transitive via soroban-env-host; fix needs 0.7.9 major bump, revisit with #262; local profiler holds no secrets", expiry = "2027-06-30" },
+    # curve25519-dalek 4.1.3 scalar-multiplication bug is in the AVX-512
+    # backend only. This project builds stable with default features and
+    # never enables that backend (no avx512 cfg, no target-cpu=native in
+    # CI), so the affected code path is not compiled in. Revisit if the
+    # build ever opts into AVX-512 or the dalek tree updates via #262.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend only; stable default-feature build never enables it; revisit with #262", expiry = "2027-06-30" },
+    # paste 1.0.15 is unmaintained (archived upstream) and reaches the
+    # tree transitively through the soroban-env-host macros. It is a
+    # proc-macro with no runtime surface here; replacing it is dependency
+    # work for #262, not this gate.
+    { id = "RUSTSEC-2024-0436", reason = "paste unmaintained, transitive proc-macro via soroban-env-host tree, no runtime surface; revisit with #262", expiry = "2027-06-30" },
+    # serde 1.0.229 and its serde_core/serde_derive halves are yanked but
+    # pinned exactly by dependents in the current lockfile, so there is
+    # no version to move to inside this issue. Yanked is not vulnerable;
+    # the ignore clears on the next lockfile refresh that can move serde.
+    { crate = "serde@1.0.229", reason = "yanked but pinned by dependents; clears on next lockfile refresh", expiry = "2027-03-31" },
+    { crate = "serde_core@1.0.229", reason = "yanked but pinned by serde =1.0.229; clears on next lockfile refresh", expiry = "2027-03-31" },
+    { crate = "serde_derive@1.0.229", reason = "yanked but pinned by serde =1.0.229; clears on next lockfile refresh", expiry = "2027-03-31" },
+]
+
+[licenses]
+# Exactly the license set already in the tree, nothing pre-approved for
+# future crates. A new license fails until it is added here with a reason.
+allow = [
+    # The project's own license and the bulk of the tree (soroban-*, stellar-*, wasmi).
+    "Apache-2.0",
+    # The other half of the Rust ecosystem's dual licensing; same crates as above.
+    "MIT",
+    # wasi, wasmparser, wast, wat: Apache-2.0 with the LLVM exception, as shipped upstream.
+    "Apache-2.0 WITH LLVM-exception",
+    # curve25519-dalek, ed25519-dalek (including the vendored copy), subtle.
+    "BSD-3-Clause",
+    # zerocopy and zerocopy-derive offer it alongside MIT/Apache-2.0.
+    "BSD-2-Clause",
+    # fiat-crypto, generated field arithmetic from the dalek tree.
+    "BSD-1-Clause",
+    # unicode-ident, via proc-macro2/syn.
+    "Unicode-3.0",
+    # memchr offers it alongside MIT.
+    "Unlicense",
+    # cfg_eval, a build-time cfg evaluator.
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# Workspace crates are checked too: soroban-cost-profiler is Apache-2.0
+# and dummy-contract must stay inside the same allow list.
+ignore = false
+
+[bans]
+# Duplicates are reported, not fatal: the soroban-env-host tree pins
+# several crate versions this project does not control. A duplicate we
+# introduce ourselves should still be argued in review, not hidden.
+multiple-versions = "warn"
+# A `*` version requirement is never deliberate in this tree.
+wildcards = "deny"
+
+[sources]
+# Anything that is not crates.io fails. There are no git dependencies,
+# and adding one should be a reviewed policy change, not a drive-by.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+# If a git source is ever allowed, it must pin an immutable revision.
+required-git-spec = "rev"
