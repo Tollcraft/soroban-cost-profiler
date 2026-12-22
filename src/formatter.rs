@@ -814,6 +814,14 @@ mod tests {
     }
 
     #[test]
+    fn metric_name_spells_cpu_memory_and_hostcalls() {
+        // Pins `metric_name`: cpu, memory and hostcalls, in that order.
+        assert_eq!(metric_name(&Metric::Cpu), "cpu");
+        assert_eq!(metric_name(&Metric::Memory), "memory");
+        assert_eq!(metric_name(&Metric::Hostcalls), "hostcalls");
+    }
+
+    #[test]
     fn traverse_costs_skips_zero_cost_root_and_collects_child() {
         let tree = node("root", 0, vec![leaf("child_name", 5)]);
         let mut costs = std::collections::BTreeMap::new();
