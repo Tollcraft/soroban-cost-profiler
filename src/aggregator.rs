@@ -1032,4 +1032,12 @@ mod tests {
         assert!(frame.file_path.is_none());
         assert!(frame.line_number.is_none());
     }
+
+    #[test]
+    fn new_aggregator_with_no_events_pins_unsymbolized_zero_frame() {
+        let frame = ProfileAggregator::new().aggregate(Vec::new(), &SourceMapper::unmapped());
+
+        assert_eq!(frame.frame.function_name, "unsymbolized");
+        assert_eq!(frame.exclusive_cpu, 0);
+    }
 }
