@@ -370,6 +370,8 @@ reads like a decision already made.
 - [x] **#354:** Pin `unmapped_warning(&SourceMapError::NotWasm)` ending with the address-frame consequence in `unmapped_warning_for_not_wasm_ends_with_the_address_frame_consequence`.
 - [x] **#302:** Pin `wasm_frame(7)` as `wasm[7]` with no file path and no line number in `wasm_frame_names_the_pc_and_has_no_source_location`; the test fails when `wasm_frame` changes the name format or fills in a location (checked by mutating the format string, see the PR).
 
+- [x] Pin `FunctionDelta::scale` boundary behaviour (#315), tested by `function_delta_scale_reads_improvement_and_neutral`.
+
 ## Release and packaging (#292)
 
 - [x] **#292:** Tag-triggered crates.io publish with build provenance (`.github/workflows/publish.yml`), with `readme`, `rust-version`, `keywords` and `categories` in `Cargo.toml`; the packaged crate was built from its tarball with `cargo package --allow-dirty` (finished, 962 kB), and `docs/release_runbook.md` documents the maintainer steps. The workflow itself first runs when a maintainer pushes a `v*` tag after adding `CARGO_REGISTRY_TOKEN`.
