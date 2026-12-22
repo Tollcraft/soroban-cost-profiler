@@ -363,3 +363,10 @@ reads like a decision already made.
 ## Release and packaging (#292)
 
 - [x] **#292:** Tag-triggered crates.io publish with build provenance (`.github/workflows/publish.yml`), with `readme`, `rust-version`, `keywords` and `categories` in `Cargo.toml`; the packaged crate was built from its tarball with `cargo package --allow-dirty` (finished, 962 kB), and `docs/release_runbook.md` documents the maintainer steps. The workflow itself first runs when a maintainer pushes a `v*` tag after adding `CARGO_REGISTRY_TOKEN`.
+
+## Main destination boundary coverage (#355, #358-#360)
+
+- [x] **#355:** Pin `symbolization_warnings` for an unmapped mapper and a build without line tables in `symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables`.
+- [x] **#358:** Pin `Destination::describe` for stdout and a file in `describe_names_stdout_and_the_file_path`.
+- [x] **#359:** Pin `Destination::located` for stdout and a file in `located_says_on_stdout_or_in_the_file`.
+- [x] **#360:** Pin `Destination::write` refusing an existing file as `Failure::Input`, leaving it untouched, in `write_refuses_an_existing_file_as_an_input_failure`.

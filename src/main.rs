@@ -2821,4 +2821,49 @@ mod tests {
         );
         assert!(!output.exists(), "a refused run must not leave an artifact");
     }
+
+    #[test]
+    fn symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables() {
+        assert_eq!(
+            symbolization_warnings(&SourceMapper::unmapped()),
+            Vec::<String>::new()
+        );
+        let mapper = SourceMapper::new(NO_DEBUG_PROBE).expect("the name section maps functions");
+        let warnings = symbolization_warnings(&mapper);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("DWARF line tables"), "{}", warnings[0]);
+    }
+
+    #[test]
+    fn describe_names_stdout_and_the_file_path() {
+        assert_eq!(Destination::Stdout.describe(), "stdout");
+        let file = Destination::File(PathBuf::from("/tmp/a.folded"));
+        assert_eq!(file.describe(), "/tmp/a.folded");
+    }
+
+    #[test]
+    fn located_says_on_stdout_or_in_the_file() {
+        assert_eq!(Destination::Stdout.located(), "on stdout");
+        let file = Destination::File(PathBuf::from("/tmp/a.folded"));
+        assert_eq!(file.located(), "in /tmp/a.folded");
+    }
+
+    #[test]
+    fn write_refuses_an_existing_file_as_an_input_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.folded");
+        std::fs::write(&path, "old").unwrap();
+        let failure = Destination::File(path.clone())
+            .write("x", "profile", false)
+            .unwrap_err();
+        assert_eq!(
+            failure,
+            Failure::Input(format!(
+                "output file already exists: {}. Pass --force to replace it, or name a \
+                 different --output.",
+                path.display()
+            ))
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+    }
 }
