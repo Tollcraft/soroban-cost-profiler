@@ -2222,6 +2222,18 @@ mod tests {
             .unwrap_or_else(|error| panic!("expected this binary to load: {error}"))
     }
 
+    #[test]
+    fn unmapped_warning_for_not_wasm_ends_with_the_address_frame_consequence() {
+        let warning = unmapped_warning(&SourceMapError::NotWasm);
+
+        assert!(
+            warning.ends_with(
+                "Every frame will therefore be named by address, `wasm[pc]`, and not by source."
+            ),
+            "the warning must end with the consequence: {warning}"
+        );
+    }
+
     /// #186's "done": a stripped binary triggers a profile warning. The binary this crate can
     /// neither name nor line is the one case where surviving the error silently was indistinguishable
     /// from working, so the message has to name both the consequence and the fix.
