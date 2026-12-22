@@ -605,6 +605,12 @@ mod tests {
     }
 
     #[test]
+    fn to_collapsed_stack_leaf_reports_exact_line() {
+        let output = OutputFormatter::to_collapsed_stack(&leaf("main", 42), &Metric::Cpu);
+        assert_eq!(output, "main 42\n");
+    }
+
+    #[test]
     fn path_is_semicolon_delimited_per_depth() {
         let tree = node("a", 1, vec![node("b", 2, vec![leaf("c", 3)])]);
 
@@ -800,6 +806,19 @@ mod tests {
     }
 
     #[test]
+    fn traverse_costs_skips_zero_cost_root_and_collects_child() {
+        let tree = node("root", 0, vec![leaf("child_name", 5)]);
+        let mut costs = std::collections::BTreeMap::new();
+
+        OutputFormatter::traverse_costs(&tree, &Metric::Cpu, &mut costs);
+
+        assert_eq!(
+            costs,
+            std::collections::BTreeMap::from([("child_name".to_string(), 5u64)])
+        );
+    }
+
+    #[test]
     fn the_summary_is_a_readable_ranked_list() {
         let tree = node(
             "main",
@@ -842,6 +861,22 @@ mod tests {
             summary,
             "no function recorded any exclusive cost (hostcalls)"
         );
+    }
+
+    #[test]
+    fn to_top_summary_empty_cpu_reports_no_cost() {
+        let summary = OutputFormatter::to_top_summary(&[], &Metric::Cpu, false);
+        assert_eq!(summary, "no function recorded any exclusive cost (cpu)");
+    }
+
+    #[test]
+    fn function_delta_is_negative_when_cost_decreases() {
+        let change = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 40,
+        };
+        assert_eq!(change.delta(), -60_i128);
     }
 
     #[test]
@@ -1107,6 +1142,20 @@ mod tests {
     }
 
     #[test]
+    fn to_json_tree_memory_leaf_records_metric_and_exclusive_memory() {
+        let mut root = leaf("main", 42);
+        root.exclusive_cpu = 0;
+        root.inclusive_cpu = 0;
+        root.exclusive_mem = 42;
+        root.inclusive_mem = 42;
+        let document: serde_json::Value =
+            serde_json::from_str(&OutputFormatter::to_json_tree(&root, &Metric::Memory))
+                .expect("to_json_tree should emit JSON");
+        assert_eq!(document["metric"], "memory");
+        assert_eq!(document["root"]["exclusive"]["memory"], 42);
+    }
+
+    #[test]
     fn a_json_frame_carries_the_location_and_both_cost_columns() {
         // Folded stacks flatten the tree into a path and keep one number. The JSON form keeps what
         // the tree already knew and cannot put in a path: `file:line`, and exclusive beside inclusive.
@@ -1280,6 +1329,23 @@ mod tests {
     }
 
     #[test]
+    fn top_functions_ranks_b_with_100_over_a_with_50() {
+        // Pins `top_functions(&tree, &Metric::Cpu, 2)` on a root with children a=50 and b=100.
+        let tree = node("root", 0, vec![leaf("a", 50), leaf("b", 100)]);
+        let top = OutputFormatter::top_functions(&tree, &Metric::Cpu, 2);
+
+        assert_eq!(top, vec![("b".to_string(), 100), ("a".to_string(), 50)]);
+    }
+
+    #[test]
+    fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
+        // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
+        let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
+
+        assert_eq!(output, "a 1 3\nb 0 2\n");
+    }
+
+    #[test]
     fn function_delta_scale_reads_improvement_and_neutral() {
         // Pins `FunctionDelta::scale`: 100 -> 40 is an improvement, current 100 is neutral.
         let improved = FunctionDelta {
@@ -1295,13 +1361,5 @@ mod tests {
 
         assert_eq!(improved.scale(), DeltaScale::Improvement);
         assert_eq!(unchanged.scale(), DeltaScale::Neutral);
-    }
-
-    #[test]
-    fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
-        // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
-        let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
-
-        assert_eq!(output, "a 1 3\nb 0 2\n");
     }
 }
