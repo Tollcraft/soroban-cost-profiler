@@ -341,3 +341,7 @@ reads like a decision already made.
 - [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
+
+## Release and packaging (#292)
+
+- [x] **#292:** Tag-triggered crates.io publish with build provenance (`.github/workflows/publish.yml`), with `readme`, `rust-version`, `keywords` and `categories` in `Cargo.toml`; the packaged crate was built from its tarball with `cargo package --allow-dirty` (finished, 962 kB), and `docs/release_runbook.md` documents the maintainer steps. The workflow itself first runs when a maintainer pushes a `v*` tag after adding `CARGO_REGISTRY_TOKEN`.
