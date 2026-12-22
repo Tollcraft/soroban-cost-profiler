@@ -4,6 +4,10 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `host_frame`'s program-counter label and absent source location (#303, `host_frame_names_the_program_counter_without_source_location`).
+- [x] Pin `empty_frame`'s unsymbolized name and absent source location (#304, `empty_frame_is_unsymbolized_without_source_location`).
+- [x] Pin `open_node`'s initialized counters and call metadata (#305, `open_node_initializes_an_empty_frame`).
+- [x] Pin `charge`'s exclusive CPU and memory updates on an open frame (#306, `charge_adds_cpu_and_memory_cost_to_the_open_frame`).
 - [x] Pin `top_functions` boundary behaviour (#318), tested by `top_functions_ranks_b_with_100_over_a_with_50`.
 - [x] Pin `to_top_summary(&[], &Metric::Cpu, false)` to the "no exclusive cost (cpu)" message (#320) — `formatter::tests::to_top_summary_empty_cpu_reports_no_cost`.
 - [x] Pin `to_collapsed_stack(&leaf("main", 42), &Metric::Cpu)` to `"main 42\n"` (#321) — `formatter::tests::to_collapsed_stack_leaf_reports_exact_line`.
