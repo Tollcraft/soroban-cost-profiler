@@ -8,6 +8,7 @@
 - [x] Pin `empty_frame`'s unsymbolized name and absent source location (#304, `empty_frame_is_unsymbolized_without_source_location`).
 - [x] Pin `open_node`'s initialized counters and call metadata (#305, `open_node_initializes_an_empty_frame`).
 - [x] Pin `charge`'s exclusive CPU and memory updates on an open frame (#306, `charge_adds_cpu_and_memory_cost_to_the_open_frame`).
+- [x] Pin `top_functions` boundary behaviour (#318), tested by `top_functions_ranks_b_with_100_over_a_with_50`.
 - [x] Pin `to_top_summary(&[], &Metric::Cpu, false)` to the "no exclusive cost (cpu)" message (#320) — `formatter::tests::to_top_summary_empty_cpu_reports_no_cost`.
 - [x] Pin `to_collapsed_stack(&leaf("main", 42), &Metric::Cpu)` to `"main 42\n"` (#321) — `formatter::tests::to_collapsed_stack_leaf_reports_exact_line`.
 - [x] Pin `to_json_tree(&leaf("main", 42), &Metric::Memory)` metric/exclusive-memory JSON fields (#322) — `formatter::tests::to_json_tree_memory_leaf_records_metric_and_exclusive_memory`.
@@ -355,6 +356,9 @@ reads like a decision already made.
 - [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
+- [x] **#313:** Pin `aggregate` on a single-step trace returning `wasm[1]` with exclusive CPU 40, exclusive memory 5 and inclusive CPU 40 in `aggregate_single_step_pins_frame_name_and_costs`.
+- [x] **#354:** Pin `unmapped_warning(&SourceMapError::NotWasm)` ending with the address-frame consequence in `unmapped_warning_for_not_wasm_ends_with_the_address_frame_consequence`.
+- [x] **#302:** Pin `wasm_frame(7)` as `wasm[7]` with no file path and no line number in `wasm_frame_names_the_pc_and_has_no_source_location`; the test fails when `wasm_frame` changes the name format or fills in a location (checked by mutating the format string, see the PR).
 
 ## Release and packaging (#292)
 
