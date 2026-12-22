@@ -800,6 +800,19 @@ mod tests {
     }
 
     #[test]
+    fn traverse_costs_skips_zero_cost_root_and_collects_child() {
+        let tree = node("root", 0, vec![leaf("child_name", 5)]);
+        let mut costs = std::collections::BTreeMap::new();
+
+        OutputFormatter::traverse_costs(&tree, &Metric::Cpu, &mut costs);
+
+        assert_eq!(
+            costs,
+            std::collections::BTreeMap::from([("child_name".to_string(), 5u64)])
+        );
+    }
+
+    #[test]
     fn the_summary_is_a_readable_ranked_list() {
         let tree = node(
             "main",
