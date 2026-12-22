@@ -1057,4 +1057,44 @@ mod tests {
         // 7 in the high half, `Tag::U32Val` (4) in the low byte: the word crosses untouched.
         assert_eq!(raw, (7 << 32) | 4);
     }
+
+    #[test]
+    fn link_soroban_host_pins_ok_for_a_default_engine() {
+        match link_soroban_host(&wasmi::Engine::default()) {
+            Ok(_) => {}
+            Err(error) => panic!("expected Ok, got Err: {error}"),
+        }
+    }
+
+    #[test]
+    fn trap_pins_the_host_error_text() {
+        assert_eq!(
+            trap(invalid_input()).to_string(),
+            invalid_input().to_string()
+        );
+    }
+
+    #[test]
+    fn word_pins_the_value_and_the_missing_argument_message() {
+        assert!(matches!(word(&[WasmVal::I64(5)], 0), Ok(5)));
+        let error = word(&[], 0).expect_err("an empty slice has no argument 0");
+        assert!(
+            error.to_string().contains("argument 0 is missing"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn to_word_pins_the_round_trip_of_i64_values() {
+        for number in [7_i64, -1] {
+            let value = soroban_env_host::I64Small::try_from(number)
+                .expect("small enough to be tagged inline")
+                .to_val();
+            assert_eq!(
+                from_word_payload(to_word(value)).get_payload(),
+                value.get_payload(),
+                "{number}"
+            );
+        }
+    }
 }
