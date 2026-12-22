@@ -336,6 +336,13 @@ reads like a decision already made.
 - [x] **`word` (#336):** `word_pins_the_value_and_the_missing_argument_message` (`src/host.rs`) pins `Ok(5)` and the missing-argument message; checked with `cargo test --workspace`.
 - [x] **`to_word` (#337):** `to_word_pins_the_round_trip_of_i64_values` (`src/host.rs`) pins the payload round trip for the `i64` values 7 and -1; checked with `cargo test --workspace`.
 
+## Main boundary regression coverage (#361–#364)
+
+- [x] **#361:** Pin `default_artifact_name` for `Folded`, `Json` and `Raw` to `"profile.folded"`, `"profile.json"` and `"profile.raw"` in `default_artifact_name_pins_folded_json_and_raw` (`src/main.rs`).
+- [x] **#362:** Pin `artifact_destination` with `output: None` and `format: Json` to `Destination::File(PathBuf::from("profile.json"))`, and `output: Some("-")` to `Destination::Stdout`, in `artifact_destination_pins_json_default_and_dash_stdout` (`src/main.rs`).
+- [x] **#363:** Pin `unknown_export("", &module)` on the `fixtures/dwarf_probe` module to start with `--fn is required; the module exports ` and list the sorted export names in `unknown_export_pins_empty_fn_message_and_sorted_exports` (`src/main.rs`).
+- [x] **#364:** Pin `Failure::Input("x").code()` to `1` and `Failure::Internal("x").code()` to `2` in `failure_code_pins_input_one_and_internal_two` (`src/main.rs`).
+
 ## CLI diagnostic regression coverage (#365–#368)
 
 - [x] **#365:** Pin `Failure::Input("bad args").message()` to the unprefixed `bad args` text in `input_failure_message_has_no_error_prefix`.
