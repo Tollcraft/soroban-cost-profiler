@@ -338,6 +338,50 @@ impl ProfileAggregator {
         self.saturated = sat;
         tree
     }
+
+    /// Fold several exports' traces into one artifact tree.
+    ///
+    /// A single export goes through [`aggregate`](ProfileAggregator::aggregate) unchanged, so a
+    /// one-`--fn` run produces the same tree it always has. Two or more exports are folded
+    /// separately — each export's trace has its own boundary stack and cost — and each folded
+    /// tree is placed beneath a frame named after its export. Those export frames are kept as
+    /// siblings under `fold_roots`'s synthetic `<profile>` root, so two exports that both reach
+    /// `wasm[0]` stay distinguishable by their export name.
+    pub fn aggregate_exports(
+        &mut self,
+        exports: Vec<(String, Vec<TraceEvent>)>,
+        mapper: &SourceMapper,
+    ) -> CallStackNode {
+        if exports.len() == 1 {
+            let events = exports
+                .into_iter()
+                .next()
+                .map(|(_, events)| events)
+                .unwrap_or_default();
+            return self.aggregate(events, mapper);
+        }
+
+        let mut sat = Saturation::default();
+        let mut roots = Vec::with_capacity(exports.len());
+        for (export, events) in exports {
+            let mut export_aggregator = ProfileAggregator::new();
+            let tree = export_aggregator.aggregate(events, mapper);
+            sat = sat.merge(export_aggregator.saturated);
+
+            let mut root = open_node(SourceFrame {
+                function_name: export,
+                file_path: None,
+                line_number: None,
+            });
+            root.children.insert(tree.frame.function_name.clone(), tree);
+            roots.push(root);
+        }
+
+        let mut tree = fold_roots(roots, &mut sat);
+        compute_inclusive(&mut tree, &mut sat);
+        self.saturated = sat;
+        tree
+    }
 }
 
 #[cfg(test)]
@@ -358,12 +402,74 @@ mod tests {
         ProfileAggregator::new().aggregate(events, &SourceMapper::unmapped())
     }
 
+    /// #306: charging an open frame adds the CPU and memory deltas to its exclusive costs.
     #[test]
-    fn new_aggregator_with_no_events_pins_unsymbolized_zero_frame() {
-        let frame = ProfileAggregator::new().aggregate(Vec::new(), &SourceMapper::unmapped());
+    fn charge_adds_cpu_and_memory_cost_to_the_open_frame() {
+        let mut open = [open_node(empty_frame())];
+        let mut sat = Saturation::default();
 
-        assert_eq!(frame.frame.function_name, "unsymbolized");
-        assert_eq!(frame.exclusive_cpu, 0);
+        charge(&mut open, 3, 4, &mut sat);
+
+        assert_eq!(open[0].exclusive_cpu, 3);
+        assert_eq!(open[0].exclusive_mem, 4);
+    }
+
+    /// #305: opening a frame initializes its costs and call metadata.
+    #[test]
+    fn open_node_initializes_an_empty_frame() {
+        let node = open_node(SourceFrame {
+            function_name: "f".into(),
+            file_path: None,
+            line_number: None,
+        });
+
+        assert_eq!(node.frame.function_name, "f");
+        assert_eq!(node.exclusive_cpu, 0);
+        assert_eq!(node.inclusive_cpu, 0);
+        assert_eq!(node.exclusive_mem, 0);
+        assert_eq!(node.inclusive_mem, 0);
+        assert_eq!(node.exclusive_hostcalls, 0);
+        assert_eq!(node.inclusive_hostcalls, 0);
+        assert_eq!(node.max_depth, 1);
+        assert_eq!(node.call_count, 1);
+        assert!(node.children.is_empty());
+    }
+
+    /// #304: an empty aggregation result is explicitly unsymbolized.
+    #[test]
+    fn empty_frame_is_unsymbolized_without_source_location() {
+        let frame = empty_frame();
+
+        assert_eq!(frame.function_name, "unsymbolized");
+        assert!(frame.file_path.is_none());
+        assert!(frame.line_number.is_none());
+    }
+
+    /// #303: host frames include their program counter and no source location.
+    #[test]
+    fn host_frame_names_the_program_counter_without_source_location() {
+        let frame = host_frame(7);
+
+        assert_eq!(frame.function_name, "host[7]");
+        assert!(frame.file_path.is_none());
+        assert!(frame.line_number.is_none());
+    }
+
+    #[test]
+    fn aggregate_single_step_pins_frame_name_and_costs() {
+        let frame = ProfileAggregator::new().aggregate(
+            vec![
+                event(1, EventType::Call, 0, 0),
+                event(1, EventType::Step, 40, 5),
+                event(1, EventType::Return, 0, 0),
+            ],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(frame.frame.function_name, "wasm[1]");
+        assert_eq!(frame.exclusive_cpu, 40);
+        assert_eq!(frame.exclusive_mem, 5);
+        assert_eq!(frame.inclusive_cpu, 40);
     }
 
     #[test]
@@ -512,6 +618,59 @@ mod tests {
         assert!(tree.children.contains_key("wasm[1]"));
         assert!(tree.children.contains_key("wasm[2]"));
         assert_eq!(tree.max_depth, 2);
+    }
+
+    #[test]
+    fn named_exports_keep_distinct_roots_under_the_profile_frame() {
+        let mut aggregator = ProfileAggregator::new();
+        let tree = aggregator.aggregate_exports(
+            vec![
+                (
+                    "transfer".to_string(),
+                    vec![
+                        event(1, EventType::Call, 0, 0),
+                        event(1, EventType::Step, 10, 0),
+                        event(1, EventType::Return, 0, 0),
+                    ],
+                ),
+                (
+                    "mint".to_string(),
+                    vec![
+                        event(1, EventType::Call, 0, 0),
+                        event(1, EventType::Step, 20, 0),
+                        event(1, EventType::Return, 0, 0),
+                    ],
+                ),
+            ],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(tree.frame.function_name, "<profile>");
+        assert_eq!(
+            tree.children["transfer"].children["wasm[1]"].exclusive_cpu,
+            10
+        );
+        assert_eq!(tree.children["mint"].children["wasm[1]"].exclusive_cpu, 20);
+        assert_eq!(tree.inclusive_cpu, 30);
+    }
+
+    #[test]
+    fn a_single_named_export_has_no_synthetic_wrapper() {
+        let mut aggregator = ProfileAggregator::new();
+        let tree = aggregator.aggregate_exports(
+            vec![(
+                "transfer".to_string(),
+                vec![
+                    event(1, EventType::Call, 0, 0),
+                    event(1, EventType::Step, 10, 0),
+                    event(1, EventType::Return, 0, 0),
+                ],
+            )],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(tree.frame.function_name, "wasm[1]");
+        assert_eq!(tree.inclusive_cpu, 10);
     }
 
     #[test]
@@ -859,5 +1018,26 @@ mod tests {
 
         assert_eq!(totals, (15, 27, 5));
         assert_eq!(node.inclusive_cpu, 15);
+    }
+
+    /// Pins `wasm_frame(7)` (#302): the placeholder for a WASM boundary the mapper could not
+    /// resolve is named by its program counter and carries no source location. The expected values
+    /// are read from the function's own body (`format!("wasm[{pc}]")`, `file_path: None`,
+    /// `line_number: None`), not recorded from a run.
+    #[test]
+    fn wasm_frame_names_the_pc_and_has_no_source_location() {
+        let frame = wasm_frame(7);
+
+        assert_eq!(frame.function_name, "wasm[7]");
+        assert!(frame.file_path.is_none());
+        assert!(frame.line_number.is_none());
+    }
+
+    #[test]
+    fn new_aggregator_with_no_events_pins_unsymbolized_zero_frame() {
+        let frame = ProfileAggregator::new().aggregate(Vec::new(), &SourceMapper::unmapped());
+
+        assert_eq!(frame.frame.function_name, "unsymbolized");
+        assert_eq!(frame.exclusive_cpu, 0);
     }
 }
