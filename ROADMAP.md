@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `top_functions` boundary behaviour (#318), tested by `top_functions_ranks_b_with_100_over_a_with_50`.
 - [x] Pin `to_top_summary(&[], &Metric::Cpu, false)` to the "no exclusive cost (cpu)" message (#320) — `formatter::tests::to_top_summary_empty_cpu_reports_no_cost`.
 - [x] Pin `to_collapsed_stack(&leaf("main", 42), &Metric::Cpu)` to `"main 42\n"` (#321) — `formatter::tests::to_collapsed_stack_leaf_reports_exact_line`.
 - [x] Pin `to_json_tree(&leaf("main", 42), &Metric::Memory)` metric/exclusive-memory JSON fields (#322) — `formatter::tests::to_json_tree_memory_leaf_records_metric_and_exclusive_memory`.
