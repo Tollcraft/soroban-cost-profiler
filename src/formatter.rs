@@ -1107,6 +1107,20 @@ mod tests {
     }
 
     #[test]
+    fn to_json_tree_memory_leaf_records_metric_and_exclusive_memory() {
+        let mut root = leaf("main", 42);
+        root.exclusive_cpu = 0;
+        root.inclusive_cpu = 0;
+        root.exclusive_mem = 42;
+        root.inclusive_mem = 42;
+        let document: serde_json::Value =
+            serde_json::from_str(&OutputFormatter::to_json_tree(&root, &Metric::Memory))
+                .expect("to_json_tree should emit JSON");
+        assert_eq!(document["metric"], "memory");
+        assert_eq!(document["root"]["exclusive"]["memory"], 42);
+    }
+
+    #[test]
     fn a_json_frame_carries_the_location_and_both_cost_columns() {
         // Folded stacks flatten the tree into a path and keep one number. The JSON form keeps what
         // the tree already knew and cannot put in a path: `file:line`, and exclusive beside inclusive.

@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `to_json_tree(&leaf("main", 42), &Metric::Memory)` metric/exclusive-memory JSON fields (#322) — `formatter::tests::to_json_tree_memory_leaf_records_metric_and_exclusive_memory`.
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.
