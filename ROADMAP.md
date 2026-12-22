@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `to_top_summary(&[], &Metric::Cpu, false)` to the "no exclusive cost (cpu)" message (#320) — `formatter::tests::to_top_summary_empty_cpu_reports_no_cost`.
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.

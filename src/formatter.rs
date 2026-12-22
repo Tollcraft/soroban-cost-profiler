@@ -845,6 +845,12 @@ mod tests {
     }
 
     #[test]
+    fn to_top_summary_empty_cpu_reports_no_cost() {
+        let summary = OutputFormatter::to_top_summary(&[], &Metric::Cpu, false);
+        assert_eq!(summary, "no function recorded any exclusive cost (cpu)");
+    }
+
+    #[test]
     fn delta_scale_classifies_by_sign_of_the_difference() {
         assert_eq!(OutputFormatter::delta_scale(10, 11), DeltaScale::Regression);
         assert_eq!(OutputFormatter::delta_scale(10, 9), DeltaScale::Improvement);
