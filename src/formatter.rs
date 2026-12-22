@@ -556,6 +556,14 @@ impl OutputFormatter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_kind_spells_host_call_and_host_return() {
+        // Pins `event_kind`: snake_case, not the Debug spelling.
+        assert_eq!(event_kind(&EventType::HostCall), "host_call");
+        assert_eq!(event_kind(&EventType::HostReturn), "host_return");
+    }
+
     use crate::models::{CallStackNode, SourceFrame};
 
     /// Build a leaf node carrying the given exclusive cost.
