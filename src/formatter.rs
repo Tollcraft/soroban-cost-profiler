@@ -864,6 +864,9 @@ mod tests {
     }
 
     #[test]
+    fn to_top_summary_empty_cpu_reports_no_cost() {
+        let summary = OutputFormatter::to_top_summary(&[], &Metric::Cpu, false);
+        assert_eq!(summary, "no function recorded any exclusive cost (cpu)");
     fn function_delta_is_negative_when_cost_decreases() {
         let change = FunctionDelta {
             name: "a".into(),
