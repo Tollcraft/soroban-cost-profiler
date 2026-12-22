@@ -96,7 +96,7 @@ fn parse_positive_u64(s: &str) -> Result<u64, String> {
     version,
     about,
     long_about = "soroban-cost-profiler traces one exported function of a compiled Soroban contract and says where its cost went.\n\nTwo modes:\n  profile   --wasm <contract.wasm> --fn <export> runs that export under the instrumented engine and writes its profile to --output, in whatever shape --format picks: collapsed stacks (the default), a JSON call tree, or the raw event stream. The name defaults to the format — profile.folded, profile.json, profile.raw — and `-` sends the artifact to stdout instead of a file. `--args 1000,7` passes values to an export that takes parameters. Frames are named from the binary's own DWARF line tables when it has them; a binary built without debug info still profiles, and the run then says so on stderr instead of pretending its `wasm[pc]` frames are source lines.\n  compare   compare <base.folded> <new.folded> reads two profiles already on disk and prints the functions whose cost moved, biggest move first. It runs no contract, so it needs no --wasm.\n\nThe .folded file is the artifact. Open it in speedscope.app, or hand it to flamegraph.pl for a picture; this tool writes text and no SVG. `--format json` is the same tree for a program that walks it, and `--format raw` is the trace before any of it was named or folded. The terminal summary is a glance at the same run, not a second source of truth.\n\nExit codes:\n  0  the run was honoured as asked; a compare that reports a regression still exits 0, because bad news is still an answer\n  1  the invocation could not be honoured as asked: a contract that cannot be read, parsed or linked, an export the module does not have, a contract that trapped, a .folded file that is missing or malformed, or a refused flag\n  2  the input was accepted and the profiler could not finish its own work: a write the machine refused for a reason other than the path, or an engine that would not configure",
-    after_help = "Examples:\n  # profile the `call` export\n  soroban-cost-profiler --wasm target/wasm32-unknown-unknown/release/contract.wasm --fn call\n\n  # the same run in memory units, into a named file\n  soroban-cost-profiler --wasm contract.wasm --fn call --metric memory --output memory.folded\n\n  # the call tree as structured data, straight into jq\n  soroban-cost-profiler --wasm contract.wasm --fn call --format json --output -\n\n  # what the engine actually reported: one line per recorded event\n  soroban-cost-profiler --wasm contract.wasm --fn call --format raw --sample-rate 1\n\n  # an export that takes arguments\n  soroban-cost-profiler --wasm contract.wasm --fn transfer --args 1000,7\n\n  # a contract that reads the ledger, against a mocked ledger snapshot\n  soroban-cost-profiler --wasm contract.wasm --fn read_sequence --state ledger.json\n\n  # a denser trace: one event every 100 rather than every 1000\n  soroban-cost-profiler --wasm contract.wasm --fn call --sample-rate 100\n\n  # a heavier contract than the default bound allows\n  soroban-cost-profiler --wasm contract.wasm --fn call --instruction-limit 200000000\n\n  # did the change help?\n  soroban-cost-profiler compare before.folded after.folded",
+    after_help = "Examples:\n  # profile the `call` export\n  soroban-cost-profiler --wasm target/wasm32-unknown-unknown/release/contract.wasm --fn call\n\n  # profile several exports into one artifact, one root per export\n  soroban-cost-profiler --wasm contract.wasm --fn transfer --fn mint\n\n  # the same run in memory units, into a named file\n  soroban-cost-profiler --wasm contract.wasm --fn call --metric memory --output memory.folded\n\n  # the call tree as structured data, straight into jq\n  soroban-cost-profiler --wasm contract.wasm --fn call --format json --output -\n\n  # what the engine actually reported: one line per recorded event\n  soroban-cost-profiler --wasm contract.wasm --fn call --format raw --sample-rate 1\n\n  # an export that takes arguments\n  soroban-cost-profiler --wasm contract.wasm --fn transfer --args 1000,7\n\n  # a contract that reads the ledger, against a mocked ledger snapshot\n  soroban-cost-profiler --wasm contract.wasm --fn read_sequence --state ledger.json\n\n  # a denser trace: one event every 100 rather than every 1000\n  soroban-cost-profiler --wasm contract.wasm --fn call --sample-rate 100\n\n  # a heavier contract than the default bound allows\n  soroban-cost-profiler --wasm contract.wasm --fn call --instruction-limit 200000000\n\n  # did the change help?\n  soroban-cost-profiler compare before.folded after.folded",
     subcommand_negates_reqs = true
 )]
 pub struct Cli {
@@ -135,15 +135,25 @@ pub struct Cli {
     #[arg(long)]
     pub force: bool,
 
-    /// Exported function to invoke, e.g. `--fn call`
+    /// Exported function to invoke, e.g. `--fn call` (repeatable: `--fn call --fn mint`)
+    ///
+    /// Repeat the flag or pass a comma-separated list (`--fn transfer --fn mint`,
+    /// `--fn transfer,mint`) to profile several exports into one artifact. Each export gets its
+    /// own root named after it under the synthetic `<profile>` root; one export keeps the
+    /// single-root output unchanged. Duplicate names are refused: list each export once.
     ///
     /// Profiling refuses to start without one, and a name the module does not export is an error
     /// that lists the exports it does have.
     ///
     /// The default is hidden because `[default: ]` reads like an accepted empty name, and it is
     /// not: an empty `--fn` is refused at the run, not by clap.
-    #[arg(long = "fn", default_value = "", hide_default_value = true)]
-    pub fn_name: String,
+    #[arg(
+        long = "fn",
+        value_delimiter = ',',
+        default_value = "",
+        hide_default_value = true
+    )]
+    pub fn_name: Vec<String>,
 
     /// Arguments for the export, comma-separated: `--args 1000,7`
     ///
@@ -851,6 +861,19 @@ fn ledger_host(cli: &Cli) -> Result<Host, Failure> {
     state::host_from_snapshot(snapshot, path).map_err(|error| Failure::Input(error.to_string()))
 }
 
+/// The first export name given more than once in `--fn`, if any.
+///
+/// Duplicates are refused rather than run twice or merged silently: the aggregation map keys
+/// roots by frame name, so two runs of one export would otherwise collapse into one root, and
+/// running the same export twice would double every count without saying so.
+fn first_duplicate_export(exports: &[String]) -> Option<&str> {
+    let mut seen = std::collections::HashSet::new();
+    exports
+        .iter()
+        .find(|name| !seen.insert(name.as_str()))
+        .map(String::as_str)
+}
+
 /// Run the whole pipeline for one CLI invocation: write the artifact to `--output` and print the
 /// ranked summary to stdout.
 ///
@@ -889,15 +912,37 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
     let wasm_bytes = load_wasm_file(&wasm.to_string_lossy())
         .map_err(|error| Failure::Input(format!("failed to read {}: {error}", wasm.display())))?;
     let args: Vec<Val> = cli.args.iter().copied().map(Val::I64).collect();
-    let host = ledger_host(cli)?;
-    let run = run_target(
-        &wasm_bytes,
-        &cli.fn_name,
-        initialize_tracer(cli),
-        host,
-        &args,
-    )?;
+    let exports: Vec<String> = if cli.fn_name.is_empty() {
+        vec![String::new()]
+    } else {
+        cli.fn_name.clone()
+    };
+    if let Some(duplicate) = first_duplicate_export(&exports) {
+        return Err(Failure::Input(format!(
+            "duplicate export name '{duplicate}' in --fn; each export can be named only once."
+        )));
+    }
     let destination = artifact_destination(cli);
+
+    let mut saturation = Saturation::default();
+    let mut failed_export: Option<(String, String)> = None;
+    let mut events_by_export: Vec<(String, Vec<TraceEvent>)> = Vec::new();
+    let mut raw_events: Vec<TraceEvent> = Vec::new();
+    for export in &exports {
+        let host = ledger_host(cli)?;
+        let run = run_target(&wasm_bytes, export, initialize_tracer(cli), host, &args)?;
+        saturation = saturation.merge(run.saturation);
+        if cli.format == Format::Raw {
+            raw_events.extend(run.events);
+        } else {
+            events_by_export.push((export.clone(), run.events));
+        }
+        if failed_export.is_none()
+            && let Some(trap) = run.trapped
+        {
+            failed_export = Some((export.clone(), trap));
+        }
+    }
 
     // The artifact, and the one line the terminal adds about it. Two branches because `raw` has no
     // tree to rank: its summary counts what the engine handed over, which is the same news the folded
@@ -905,13 +950,12 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
     // is "events" and not "boundaries" because the two differ: `record_call`/`record_return` emit
     // unconditionally while steps are sampled, so `--sample-rate 1` on this repository's fixture
     // writes four events across two boundaries.
-    let mut saturation = run.saturation;
     let (artifact, summary) = if cli.format == Format::Raw {
         (
-            OutputFormatter::to_raw_events(&run.events),
+            OutputFormatter::to_raw_events(&raw_events),
             format!(
                 "{} trace events written to {}",
-                run.events.len(),
+                raw_events.len(),
                 destination.describe()
             ),
         )
@@ -919,7 +963,7 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
         // 2. Load DWARF source map. 3. Aggregate events into call tree.
         let mapper = load_source_mapper(&wasm_bytes);
         let mut aggregator = initialize_aggregator();
-        let call_tree = aggregator.aggregate(run.events, &mapper);
+        let call_tree = aggregator.aggregate_exports(events_by_export, &mapper);
         saturation = saturation.merge(aggregator.saturation());
 
         // 4. Format and output.
@@ -939,11 +983,10 @@ fn profile(cli: &Cli) -> Result<(), Failure> {
         warn_user(&warning);
     }
 
-    if let Some(trap) = run.trapped {
+    if let Some((export, trap)) = failed_export {
         return Err(Failure::Input(format!(
-            "'{fn}' trapped: {trap}. The partial trace up to the trap is {located}, and its costs \
+            "'{export}' trapped: {trap}. The partial trace up to the trap is {located}, and its costs \
              are incomplete because the call never returned.",
-            fn = cli.fn_name,
             located = destination.located()
         )));
     }
@@ -1193,7 +1236,7 @@ mod tests {
         Cli {
             wasm: Some(wasm),
             output: Some(output),
-            fn_name: fn_name.into(),
+            fn_name: vec![fn_name.into()],
             args: Vec::new(),
             state: None,
             sample_rate: 1000,
@@ -1212,7 +1255,7 @@ mod tests {
         Cli {
             wasm: None,
             output: Some(PathBuf::from("unused.folded")),
-            fn_name: String::new(),
+            fn_name: Vec::new(),
             args: Vec::new(),
             state: None,
             sample_rate: 1000,
@@ -1795,6 +1838,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn parse_positive_u32_distinguishes_zero_from_invalid_input() {
+        assert_eq!(parse_positive_u32("12"), Ok(12));
+        assert_eq!(
+            parse_positive_u32("0"),
+            Err("must be greater than 0".into())
+        );
+        assert_eq!(
+            parse_positive_u32("abc"),
+            Err("`abc` is not a valid number".into())
+        );
+    }
+
     /// The parser rejects, so it must also accept: a valid rate reaches the field unchanged and an
     /// absent flag still defaults to 1000.
     #[test]
@@ -1862,6 +1918,23 @@ mod tests {
         assert!(
             error.contains("not a valid number") && !error.contains("greater than 0"),
             "{error}"
+        );
+    }
+
+    /// #351: `parse_positive_u64` called directly, with each outcome written out in full. The
+    /// tests above go through clap, which wraps the parser's message in its own text, so they can
+    /// only check substrings; these pin the exact `Ok` value and the exact `Err` strings the parser
+    /// itself returns for a valid bound, a zero bound and text that is not a number.
+    #[test]
+    fn parse_positive_u64_pins_twelve_zero_and_non_numeric_text() {
+        assert_eq!(parse_positive_u64("12"), Ok(12));
+        assert_eq!(
+            parse_positive_u64("0"),
+            Err(String::from("must be greater than 0"))
+        );
+        assert_eq!(
+            parse_positive_u64("abc"),
+            Err(String::from("`abc` is not a valid number"))
         );
     }
 
@@ -2641,5 +2714,99 @@ mod tests {
             ),
             other => panic!("expected an input failure for missing arguments, got {other:?}"),
         }
+    }
+
+    /// `(module
+    ///   (func (export "ok"))
+    ///   (func (export "boom") unreachable))`
+    ///
+    /// A two-export module whose second export traps, for the multi-export trap case: one export
+    /// finishes, the other traps after its boundary is recorded, and the partial artifact still
+    /// carries both roots while the error names `boom`.
+    const TWO_EXPORTS_ONE_TRAPS: &[u8] = b"\x00\x61\x73\x6d\x01\x00\x00\x00\x01\x04\x01\x60\x00\x00\x03\x03\x02\x00\x00\x07\x0d\x02\x02ok\x00\x00\x04boom\x00\x01\x0a\x08\x02\x02\x00\x0b\x03\x00\x00\x0b";
+
+    #[test]
+    fn repeated_fn_flags_and_comma_lists_both_parse_into_exports() {
+        let repeated = Cli::try_parse_from([
+            "soroban-cost-profiler",
+            "--wasm",
+            "contract.wasm",
+            "--fn",
+            "transfer",
+            "--fn",
+            "mint",
+        ])
+        .unwrap();
+        assert_eq!(repeated.fn_name, vec!["transfer", "mint"]);
+
+        let listed = Cli::try_parse_from([
+            "soroban-cost-profiler",
+            "--wasm",
+            "contract.wasm",
+            "--fn",
+            "transfer,mint",
+        ])
+        .unwrap();
+        assert_eq!(listed.fn_name, vec!["transfer", "mint"]);
+    }
+
+    #[test]
+    fn two_exports_write_one_artifact_with_a_root_per_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("pair.folded");
+        let mut invocation = cli(output.clone(), fixture(), "caller_of_heavy");
+        invocation.fn_name = vec!["caller_of_heavy".into(), "compute_heavy_loop".into()];
+
+        profile(&invocation).unwrap();
+
+        let artifact = std::fs::read_to_string(&output).unwrap();
+        let stacks = OutputFormatter::parse_folded(&artifact).unwrap();
+        assert_eq!(
+            stacks.get("<profile>;caller_of_heavy;wasm[0]"),
+            Some(&2502),
+            "{artifact:?}"
+        );
+        assert!(
+            stacks
+                .get("<profile>;compute_heavy_loop;wasm[0]")
+                .is_some_and(|cost| *cost > 0),
+            "the second export has its own root: {artifact:?}"
+        );
+    }
+
+    #[test]
+    fn a_trapping_export_in_a_multi_export_run_keeps_the_partial_artifact() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("partial.folded");
+        let wasm = dir.path().join("pair.wasm");
+        std::fs::write(&wasm, TWO_EXPORTS_ONE_TRAPS).unwrap();
+        let mut invocation = cli(output.clone(), wasm, "ok");
+        invocation.fn_name = vec!["ok".into(), "boom".into()];
+
+        let error = input_failure(profile(&invocation).unwrap_err());
+        assert!(
+            error.contains("'boom' trapped") && error.contains("partial.folded"),
+            "{error}"
+        );
+        let artifact = std::fs::read_to_string(&output).unwrap();
+        assert!(
+            artifact.contains("<profile>;ok;") && artifact.contains("<profile>;boom;"),
+            "both export roots survive the trap: {artifact:?}"
+        );
+    }
+
+    #[test]
+    fn duplicate_export_names_are_refused_before_any_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("never.folded");
+        let mut invocation = cli(output.clone(), fixture(), "caller_of_heavy");
+        invocation.fn_name = vec!["caller_of_heavy".into(), "caller_of_heavy".into()];
+
+        let error = input_failure(profile(&invocation).unwrap_err());
+        assert!(
+            error.contains("duplicate export name 'caller_of_heavy'"),
+            "{error}"
+        );
+        assert!(!output.exists(), "a refused run must not leave an artifact");
     }
 }
