@@ -605,6 +605,12 @@ mod tests {
     }
 
     #[test]
+    fn to_collapsed_stack_leaf_reports_exact_line() {
+        let output = OutputFormatter::to_collapsed_stack(&leaf("main", 42), &Metric::Cpu);
+        assert_eq!(output, "main 42\n");
+    }
+
+    #[test]
     fn path_is_semicolon_delimited_per_depth() {
         let tree = node("a", 1, vec![node("b", 2, vec![leaf("c", 3)])]);
 
