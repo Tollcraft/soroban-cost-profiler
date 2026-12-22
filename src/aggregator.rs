@@ -949,4 +949,17 @@ mod tests {
         assert_eq!(totals, (15, 27, 5));
         assert_eq!(node.inclusive_cpu, 15);
     }
+
+    /// Pins `wasm_frame(7)` (#302): the placeholder for a WASM boundary the mapper could not
+    /// resolve is named by its program counter and carries no source location. The expected values
+    /// are read from the function's own body (`format!("wasm[{pc}]")`, `file_path: None`,
+    /// `line_number: None`), not recorded from a run.
+    #[test]
+    fn wasm_frame_names_the_pc_and_has_no_source_location() {
+        let frame = wasm_frame(7);
+
+        assert_eq!(frame.function_name, "wasm[7]");
+        assert!(frame.file_path.is_none());
+        assert!(frame.line_number.is_none());
+    }
 }
