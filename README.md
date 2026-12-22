@@ -83,6 +83,9 @@ Two modes: **profile** a contract, or **compare** two profiles you already have.
 # profile one exported function into a file
 soroban-cost-profiler --wasm contract.wasm --fn call --output before.folded
 
+# profile several exports in one run: one artifact, one root per export
+soroban-cost-profiler --wasm contract.wasm --fn transfer --fn mint --output pair.folded
+
 # a contract that reads the ledger gets a snapshot to read it from
 soroban-cost-profiler --wasm contract.wasm --fn call --state ledger.json --output before.folded
 
@@ -96,7 +99,7 @@ soroban-cost-profiler compare before.folded after.folded
 | Flag | Default | Notes |
 |---|---|---|
 | `-w, --wasm <PATH>` | — | The compiled contract. Required for profiling; not accepted next to `compare`, which runs nothing. |
-| `--fn <EXPORT>` | — | The exported function to invoke. Profiling refuses to start without a name, and a name the module does not export is an error that lists the exports it does have. |
+| `--fn <EXPORT>` | — | The exported function to invoke. Profiling refuses to start without a name, and a name the module does not export is an error that lists the exports it does have. Repeat the flag or pass a comma-separated list (`--fn transfer --fn mint`, `--fn transfer,mint`) to run several exports into one artifact: each export gets its own root named after it under a synthetic `<profile>` root, and a single `--fn` keeps the original single-root output. Duplicate names are refused; list each export once. |
 | `--args <N,N>` | — | Values for that export's parameters, comma-separated and `i64` only: `--args 1000,7`. The count and widths are checked against the module's own signature before the call, so a mismatch is refused as a bad command line (`takes 1 argument (i64); --args gave no values`) rather than running as a trap that leaves a half-profile on disk. On a `soroban-sdk` build the word is what the guest reads, which is a tagged `Val` rather than the number you wrote — see [A real contract runs; chain state is what it cannot read](#a-real-contract-runs-chain-state-is-what-it-cannot-read). Refused next to `compare`, which makes no call to pass anything to. |
 | `--state <PATH>` | — | A **ledger snapshot** to run the contract against: the JSON `soroban ledger json` writes for a network and `Env::to_ledger_snapshot_file` writes for an integration test. Without it the host's ledger is blank in both senses — no ledger info, and an empty storage map — so a contract that reads its sequence, timestamp or network ID traps before it does any work. A snapshot whose `protocol_version` is not this build's host protocol is refused by name, because the cost tables the profile reports belong to the protocol that ships them. A *storage* read still stops at the contract frame the profiler never pushes — same link as `--args`. Refused next to `compare`, which runs nothing. |
 | `-o, --output <PATH>` | the format's own name | Where the artifact is written, or `-` for stdout. Omit it and the name follows `--format`: `profile.folded`, `profile.json`, `profile.raw`. A path that already exists is refused by name unless `--force` is given. |

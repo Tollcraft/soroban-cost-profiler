@@ -338,6 +338,50 @@ impl ProfileAggregator {
         self.saturated = sat;
         tree
     }
+
+    /// Fold several exports' traces into one artifact tree.
+    ///
+    /// A single export goes through [`aggregate`](ProfileAggregator::aggregate) unchanged, so a
+    /// one-`--fn` run produces the same tree it always has. Two or more exports are folded
+    /// separately — each export's trace has its own boundary stack and cost — and each folded
+    /// tree is placed beneath a frame named after its export. Those export frames are kept as
+    /// siblings under `fold_roots`'s synthetic `<profile>` root, so two exports that both reach
+    /// `wasm[0]` stay distinguishable by their export name.
+    pub fn aggregate_exports(
+        &mut self,
+        exports: Vec<(String, Vec<TraceEvent>)>,
+        mapper: &SourceMapper,
+    ) -> CallStackNode {
+        if exports.len() == 1 {
+            let events = exports
+                .into_iter()
+                .next()
+                .map(|(_, events)| events)
+                .unwrap_or_default();
+            return self.aggregate(events, mapper);
+        }
+
+        let mut sat = Saturation::default();
+        let mut roots = Vec::with_capacity(exports.len());
+        for (export, events) in exports {
+            let mut export_aggregator = ProfileAggregator::new();
+            let tree = export_aggregator.aggregate(events, mapper);
+            sat = sat.merge(export_aggregator.saturated);
+
+            let mut root = open_node(SourceFrame {
+                function_name: export,
+                file_path: None,
+                line_number: None,
+            });
+            root.children.insert(tree.frame.function_name.clone(), tree);
+            roots.push(root);
+        }
+
+        let mut tree = fold_roots(roots, &mut sat);
+        compute_inclusive(&mut tree, &mut sat);
+        self.saturated = sat;
+        tree
+    }
 }
 
 #[cfg(test)]
@@ -557,6 +601,59 @@ mod tests {
         assert!(tree.children.contains_key("wasm[1]"));
         assert!(tree.children.contains_key("wasm[2]"));
         assert_eq!(tree.max_depth, 2);
+    }
+
+    #[test]
+    fn named_exports_keep_distinct_roots_under_the_profile_frame() {
+        let mut aggregator = ProfileAggregator::new();
+        let tree = aggregator.aggregate_exports(
+            vec![
+                (
+                    "transfer".to_string(),
+                    vec![
+                        event(1, EventType::Call, 0, 0),
+                        event(1, EventType::Step, 10, 0),
+                        event(1, EventType::Return, 0, 0),
+                    ],
+                ),
+                (
+                    "mint".to_string(),
+                    vec![
+                        event(1, EventType::Call, 0, 0),
+                        event(1, EventType::Step, 20, 0),
+                        event(1, EventType::Return, 0, 0),
+                    ],
+                ),
+            ],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(tree.frame.function_name, "<profile>");
+        assert_eq!(
+            tree.children["transfer"].children["wasm[1]"].exclusive_cpu,
+            10
+        );
+        assert_eq!(tree.children["mint"].children["wasm[1]"].exclusive_cpu, 20);
+        assert_eq!(tree.inclusive_cpu, 30);
+    }
+
+    #[test]
+    fn a_single_named_export_has_no_synthetic_wrapper() {
+        let mut aggregator = ProfileAggregator::new();
+        let tree = aggregator.aggregate_exports(
+            vec![(
+                "transfer".to_string(),
+                vec![
+                    event(1, EventType::Call, 0, 0),
+                    event(1, EventType::Step, 10, 0),
+                    event(1, EventType::Return, 0, 0),
+                ],
+            )],
+            &SourceMapper::unmapped(),
+        );
+
+        assert_eq!(tree.frame.function_name, "wasm[1]");
+        assert_eq!(tree.inclusive_cpu, 10);
     }
 
     #[test]

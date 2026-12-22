@@ -605,6 +605,12 @@ mod tests {
     }
 
     #[test]
+    fn to_collapsed_stack_leaf_reports_exact_line() {
+        let output = OutputFormatter::to_collapsed_stack(&leaf("main", 42), &Metric::Cpu);
+        assert_eq!(output, "main 42\n");
+    }
+
+    #[test]
     fn path_is_semicolon_delimited_per_depth() {
         let tree = node("a", 1, vec![node("b", 2, vec![leaf("c", 3)])]);
 
@@ -800,6 +806,19 @@ mod tests {
     }
 
     #[test]
+    fn traverse_costs_skips_zero_cost_root_and_collects_child() {
+        let tree = node("root", 0, vec![leaf("child_name", 5)]);
+        let mut costs = std::collections::BTreeMap::new();
+
+        OutputFormatter::traverse_costs(&tree, &Metric::Cpu, &mut costs);
+
+        assert_eq!(
+            costs,
+            std::collections::BTreeMap::from([("child_name".to_string(), 5u64)])
+        );
+    }
+
+    #[test]
     fn the_summary_is_a_readable_ranked_list() {
         let tree = node(
             "main",
@@ -842,6 +861,19 @@ mod tests {
             summary,
             "no function recorded any exclusive cost (hostcalls)"
         );
+    }
+
+    #[test]
+    fn to_top_summary_empty_cpu_reports_no_cost() {
+        let summary = OutputFormatter::to_top_summary(&[], &Metric::Cpu, false);
+        assert_eq!(summary, "no function recorded any exclusive cost (cpu)");
+    fn function_delta_is_negative_when_cost_decreases() {
+        let change = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 40,
+        };
+        assert_eq!(change.delta(), -60_i128);
     }
 
     #[test]
@@ -1104,6 +1136,20 @@ mod tests {
                 "the metric has to be readable from the artifact"
             );
         }
+    }
+
+    #[test]
+    fn to_json_tree_memory_leaf_records_metric_and_exclusive_memory() {
+        let mut root = leaf("main", 42);
+        root.exclusive_cpu = 0;
+        root.inclusive_cpu = 0;
+        root.exclusive_mem = 42;
+        root.inclusive_mem = 42;
+        let document: serde_json::Value =
+            serde_json::from_str(&OutputFormatter::to_json_tree(&root, &Metric::Memory))
+                .expect("to_json_tree should emit JSON");
+        assert_eq!(document["metric"], "memory");
+        assert_eq!(document["root"]["exclusive"]["memory"], 42);
     }
 
     #[test]
