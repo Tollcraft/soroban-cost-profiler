@@ -362,12 +362,13 @@ reads like a decision already made.
   Checked with `cargo deny check` (advisories, bans, licenses, sources all ok) on the current lockfile.
 - [x] Pin `function_deltas` boundary behaviour: `"a 100"` to `"a 40"` is one delta for `a` with baseline 100, current 40, and delta -60 (#329).
 
-## Aggregator boundary regression coverage (#307–#310)
+## Aggregator boundary regression coverage (#307–#311)
 
 - [x] **#307:** Pin `charge_to` CPU saturation at `u64::MAX` with memory still added in `charge_to_saturates_cpu_at_u64_max_and_still_adds_memory`.
 - [x] **#308:** Pin `close` with an empty open stack pushing an `unsymbolized` root in `close_with_empty_open_stack_pushes_the_frame_as_a_root`.
 - [x] **#309:** Pin `merge` adding exclusive CPU, memory and hostcalls in `merge_adds_exclusive_cpu_mem_and_hostcalls`.
 - [x] **#310:** Pin `compute_inclusive` returning `(15, 27, 5)` and setting `inclusive_cpu` to 15 in `compute_inclusive_adds_child_costs_to_the_parent`.
+- [x] **#311:** Pin `fold_roots` with an empty root list returning an empty `unsymbolized` root in `fold_roots_with_empty_vec_returns_unsymbolized_root`.
 - [x] **#312:** Pin `ProfileAggregator::new()` with no events returning an `unsymbolized` frame with zero exclusive CPU in `new_aggregator_with_no_events_pins_unsymbolized_zero_frame`.
 - [x] **#313:** Pin `aggregate` on a single-step trace returning `wasm[1]` with exclusive CPU 40, exclusive memory 5 and inclusive CPU 40 in `aggregate_single_step_pins_frame_name_and_costs`.
 - [x] **#354:** Pin `unmapped_warning(&SourceMapError::NotWasm)` ending with the address-frame consequence in `unmapped_warning_for_not_wasm_ends_with_the_address_frame_consequence`.

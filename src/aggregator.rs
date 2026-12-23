@@ -1020,6 +1020,18 @@ mod tests {
         assert_eq!(node.inclusive_cpu, 15);
     }
 
+    /// #311: folding an empty list of roots yields an empty `unsymbolized` root.
+    #[test]
+    fn fold_roots_with_empty_vec_returns_unsymbolized_root() {
+        let mut sat = Saturation::default();
+
+        let tree = fold_roots(Vec::new(), &mut sat);
+
+        assert_eq!(tree.frame.function_name, "unsymbolized");
+        assert!(tree.children.is_empty());
+        assert!(!sat.any());
+    }
+
     /// Pins `wasm_frame(7)` (#302): the placeholder for a WASM boundary the mapper could not
     /// resolve is named by its program counter and carries no source location. The expected values
     /// are read from the function's own body (`format!("wasm[{pc}]")`, `file_path: None`,
