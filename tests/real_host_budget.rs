@@ -9,7 +9,7 @@
 //! The host is built from `fixtures/state/ledger.json` with
 //! `state::host_from_snapshot` — a real `Host::with_storage_and_budget(.., Budget::default())` with
 //! ledger info installed, not `Host::default()`. The protocol constraint is the same one `--state`
-//! enforces: the snapshot's `protocol_version` must match the linked host's protocol (28 here).
+//! enforces: the snapshot's `protocol_version` must match the linked host's protocol (30 here).
 //!
 //! The export is `vec_round_trip`, which calls four host functions through the real linker —
 //! `vec_new` (`v._`), `obj_from_u64` (`i._`), `vec_push_back` (`v.6`) and `vec_len` (`v.3`).
@@ -29,7 +29,7 @@ use soroban_cost_profiler::tracer::{
 use std::path::Path;
 use wasmi::{Store, Val as WasmVal};
 
-/// `fixtures/state/ledger.json`: a protocol-28 ledger snapshot, the same fixture `--state` tests use.
+/// `fixtures/state/ledger.json`: a protocol-30 ledger snapshot, the same fixture `--state` tests use.
 const LEDGER_STATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/state/ledger.json");
 
 /// Hand-assembled contract importing four Soroban host functions and calling each once:

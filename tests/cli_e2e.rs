@@ -62,7 +62,7 @@ const NEEDS_ARG: &[u8] = b"\x00\x61\x73\x6d\x01\x00\x00\x00\x01\x06\x01\x60\x01\
 /// duplicated here because a test target cannot reach another target's private items.
 const READS_LEDGER: &[u8] = b"\x00\x61\x73\x6d\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7e\x02\x07\x01\x01x\x01\x33\x00\x00\x03\x02\x01\x00\x07\x11\x01\rread_sequence\x00\x01\x0a\x06\x01\x04\x00\x10\x00\x0b";
 
-/// The committed `--state` file: a protocol-28 ledger at sequence 500.
+/// The committed `--state` file: a protocol-30 ledger at sequence 500.
 const LEDGER_STATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/state/ledger.json");
 
 /// Run the built binary and capture everything a caller can see: code, stdout, stderr.
