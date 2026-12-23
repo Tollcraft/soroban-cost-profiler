@@ -4,6 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
+- [x] Pin `delta_scale` boundary behaviour: `delta_scale(10, 11)` Regression, `(10, 9)` Improvement, `(10, 10)` Neutral (#327).
 - [x] Pin `event_kind` boundary behaviour (#317), tested by `event_kind_spells_host_call_and_host_return`.
 - [x] Pin `host_frame`'s program-counter label and absent source location (#303, `host_frame_names_the_program_counter_without_source_location`).
 - [x] Pin `empty_frame`'s unsymbolized name and absent source location (#304, `empty_frame_is_unsymbolized_without_source_location`).
