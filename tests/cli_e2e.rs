@@ -1331,3 +1331,99 @@ fn a_second_run_to_the_same_output_is_refused_unless_forced() {
     code(&piped, 0);
     assert_eq!(stdout(&piped), "wasm[0] 2502\n");
 }
+
+/// `(module
+///   (func (export "ok"))
+///   (func (export "boom") unreachable))`
+///
+/// A two-export module whose second export traps: the multi-export run must still write the
+/// partial artifact with both roots and report `boom` as the export that failed.
+const TWO_EXPORTS_ONE_TRAPS: &[u8] = b"\x00\x61\x73\x6d\x01\x00\x00\x00\x01\x04\x01\x60\x00\x00\x03\x03\x02\x00\x00\x07\x0d\x02\x02ok\x00\x00\x04boom\x00\x01\x0a\x08\x02\x02\x00\x0b\x03\x00\x00\x0b";
+
+#[test]
+fn two_exports_in_one_run_write_one_artifact_with_distinct_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir
+        .path()
+        .join("pair.folded")
+        .to_string_lossy()
+        .into_owned();
+
+    let run = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--fn",
+        "compute_heavy_loop",
+        "--output",
+        &output,
+    ]);
+    code(&run, 0);
+
+    let artifact = std::fs::read_to_string(&output).expect("the run writes one artifact");
+    let stacks = OutputFormatter::parse_folded(&artifact).expect("the artifact parses");
+    assert_eq!(stacks.get("<profile>;caller_of_heavy;wasm[0]"), Some(&2502));
+    assert!(
+        stacks
+            .get("<profile>;compute_heavy_loop;wasm[0]")
+            .is_some_and(|cost| *cost > 0),
+        "each export gets its own root: {artifact:?}"
+    );
+}
+
+#[test]
+fn a_trapping_export_in_a_multi_export_run_reports_itself_and_writes_the_partial_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let wasm = write_file(dir.path(), "pair.wasm", TWO_EXPORTS_ONE_TRAPS);
+    let output = dir
+        .path()
+        .join("partial.folded")
+        .to_string_lossy()
+        .into_owned();
+
+    let run = profiler(&[
+        "--wasm", &wasm, "--fn", "ok", "--fn", "boom", "--output", &output,
+    ]);
+    code(&run, 1);
+
+    let message = stderr(&run);
+    assert!(
+        message.contains("'boom' trapped") && message.contains("partial.folded"),
+        "the failure must name the trapping export and the partial artifact, got {message:?}"
+    );
+    let artifact = std::fs::read_to_string(&output).expect("the partial trace is still written");
+    assert!(
+        artifact.contains("<profile>;ok;") && artifact.contains("<profile>;boom;"),
+        "both export roots survive the trap: {artifact:?}"
+    );
+}
+
+#[test]
+fn duplicate_exports_are_refused_and_write_no_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir
+        .path()
+        .join("never.folded")
+        .to_string_lossy()
+        .into_owned();
+
+    let run = profiler(&[
+        "--wasm",
+        FIXTURE,
+        "--fn",
+        "caller_of_heavy",
+        "--fn",
+        "caller_of_heavy",
+        "--output",
+        &output,
+    ]);
+    code(&run, 1);
+
+    let message = stderr(&run);
+    assert!(
+        message.contains("duplicate export name 'caller_of_heavy'"),
+        "got {message:?}"
+    );
+    assert!(!Path::new(&output).exists());
+}
