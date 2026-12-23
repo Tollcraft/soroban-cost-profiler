@@ -4,7 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
-- [x] Pin `exclusive_by_function` boundary behaviour: stacks `"a;b"` and `"c;b"` pool under `"b"` as 7 (#328).
+- [x] Pin `delta_scale` boundary behaviour: `delta_scale(10, 11)` Regression, `(10, 9)` Improvement, `(10, 10)` Neutral (#327).
 - [x] Pin `event_kind` boundary behaviour (#317), tested by `event_kind_spells_host_call_and_host_return`.
 - [x] Pin `host_frame`'s program-counter label and absent source location (#303, `host_frame_names_the_program_counter_without_source_location`).
 - [x] Pin `empty_frame`'s unsymbolized name and absent source location (#304, `empty_frame_is_unsymbolized_without_source_location`).
@@ -383,3 +383,4 @@ reads like a decision already made.
 - [x] **#358:** Pin `Destination::describe` for stdout and a file in `describe_names_stdout_and_the_file_path`.
 - [x] **#359:** Pin `Destination::located` for stdout and a file in `located_says_on_stdout_or_in_the_file`.
 - [x] **#360:** Pin `Destination::write` refusing an existing file as `Failure::Input`, leaving it untouched, in `write_refuses_an_existing_file_as_an_input_failure`.
+- [x] Pin `exclusive_by_function` boundary behaviour: stacks `"a;b"` and `"c;b"` pool under `"b"` as 7 (#328).
