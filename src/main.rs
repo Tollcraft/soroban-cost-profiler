@@ -1168,6 +1168,13 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// #352: a fresh tracer has recorded no events.
+    #[test]
+    fn initialize_tracer_on_a_fresh_tracer_has_no_events() {
+        let cli = cli(PathBuf::new(), fixture(), "caller_of_heavy");
+        assert_eq!(initialize_tracer(&cli).flush_trace(), Vec::new());
+    }
+
     /// #361: each format names the default artifact after the format that fills it.
     #[test]
     fn default_artifact_name_pins_folded_json_and_raw() {
