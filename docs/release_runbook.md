@@ -1,7 +1,9 @@
 # Release runbook
 
-This repository has no `v*` tag trigger. Releases are manual, and the workflow
-never publishes them on its own.
+Two workflows exist. `release.yml` is the manual, draft-only, four-platform
+pipeline described below: it has no `v*` tag trigger and never publishes on its
+own. `publish.yml` (#292) is the tag-triggered crates.io publish, described in
+the last section.
 
 ## Who owns the ref
 
@@ -93,3 +95,28 @@ by mistake, a maintainer removes it separately with `git push origin
 :refs/tags/v<version>`; the workflow never creates or deletes a ref. Delete the
 `release-dry-run-bundle` and `binary-*` workflow artifacts when they are no
 longer needed; they expire after seven days.
+
+## Publishing to crates.io (`publish.yml`)
+
+`.github/workflows/publish.yml` runs when a `v*` tag is pushed. A maintainer
+creates the tag; contributors do not. The workflow refuses unless the tag is
+`v<version>` for the `version` in `Cargo.toml` and the tagged commit is on
+`main`. It then:
+
+1. runs `cargo test --workspace --locked` and builds the release binary;
+2. attests the binary with `actions/attest-build-provenance`;
+3. runs `cargo publish --locked` using the `CARGO_REGISTRY_TOKEN` repository
+   secret (the job stops with a clear message if the secret is unset);
+4. creates a public GitHub release with the Linux binary, `version.txt` (its
+   `--version` output) and `SHA256SUMS`.
+
+Publishing comes before the release because a crates.io version can be yanked
+but never deleted. If step 3 succeeds and step 4 fails, create the release by
+hand; do not re-run step 3, because that version exists.
+
+Before the first tag, a maintainer adds the `CARGO_REGISTRY_TOKEN` secret
+(a crates.io token scoped to publishing this crate). Check a binary with:
+
+```sh
+gh attestation verify soroban-cost-profiler-<version>-x86_64-unknown-linux-gnu --repo Tollcraft/soroban-cost-profiler
+```
