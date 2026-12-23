@@ -379,6 +379,8 @@ reads like a decision already made.
 
 - [x] **#292:** Tag-triggered crates.io publish with build provenance (`.github/workflows/publish.yml`), with `readme`, `rust-version`, `keywords` and `categories` in `Cargo.toml`; the packaged crate was built from its tarball with `cargo package --allow-dirty` (finished, 962 kB), and `docs/release_runbook.md` documents the maintainer steps. The workflow itself first runs when a maintainer pushes a `v*` tag after adding `CARGO_REGISTRY_TOKEN`.
 
+- [x] Pin `to_compare_report` boundary behaviour: one moved function prints its `a` row with `-60` and ends with the 1-of-1 tally (#330).
+
 ## Main destination boundary coverage (#355, #358-#360)
 
 - [x] **#355:** Pin `symbolization_warnings` for an unmapped mapper and a build without line tables in `symbolization_warnings_is_empty_unmapped_and_names_dwarf_without_line_tables`.
