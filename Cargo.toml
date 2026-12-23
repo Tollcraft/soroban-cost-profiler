@@ -42,13 +42,13 @@ wasmi = "2.0.0"
 # demangling is not a case this pipeline will ever see. `std` is not optional in practice —
 # `EndianRcSlice` requires `Rc<[u8]>: CloneStableDeref`, which `stable_deref_trait` only
 # implements with its own `std` feature on.
-addr2line = { version = "0.25.1", default-features = false, features = ["rustc-demangle", "std"] }
+addr2line = { version = "0.27.1", default-features = false, features = ["rustc-demangle", "std"] }
 # `gimli` has to be a direct dependency, not reached through `addr2line::gimli`: addr2line's own
 # dependency is `features = ["read"]`, which excludes `endian-reader`, and `endian-reader` is what
 # provides the owned `EndianRcSlice` a mapper that outlives the caller's buffer needs. Naming it
 # here is also the honest dependency — the section loading in `src/source_map/dwarf.rs` is gimli's
 # code, not a hand-written DWARF parser, which is what `AGENTS.md` requires.
-gimli = { version = "0.32.3", default-features = false, features = ["read", "endian-reader", "std"] }
+gimli = { version = "0.34.1", default-features = false, features = ["read", "endian-reader", "std"] }
 clap = { version = "=4.6.7", features = ["derive"] }
 # #215: `--format json` writes the call tree as structured data. `serde_json` was already resolved in
 # `Cargo.lock` at this version by `soroban-env-host`'s own snapshot types, so declaring it here changes
