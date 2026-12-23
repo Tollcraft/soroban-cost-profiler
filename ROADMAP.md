@@ -4,7 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
-- [x] Pin `to_compare_report` boundary behaviour: one moved function prints its `a` row with `-60` and ends with the 1-of-1 tally (#330).
+- [x] Pin `delta_scale` boundary behaviour: `delta_scale(10, 11)` Regression, `(10, 9)` Improvement, `(10, 10)` Neutral (#327).
 - [x] Pin `event_kind` boundary behaviour (#317), tested by `event_kind_spells_host_call_and_host_return`.
 - [x] Pin `host_frame`'s program-counter label and absent source location (#303, `host_frame_names_the_program_counter_without_source_location`).
 - [x] Pin `empty_frame`'s unsymbolized name and absent source location (#304, `empty_frame_is_unsymbolized_without_source_location`).
@@ -376,6 +376,8 @@ reads like a decision already made.
 ## Release and packaging (#292)
 
 - [x] **#292:** Tag-triggered crates.io publish with build provenance (`.github/workflows/publish.yml`), with `readme`, `rust-version`, `keywords` and `categories` in `Cargo.toml`; the packaged crate was built from its tarball with `cargo package --allow-dirty` (finished, 962 kB), and `docs/release_runbook.md` documents the maintainer steps. The workflow itself first runs when a maintainer pushes a `v*` tag after adding `CARGO_REGISTRY_TOKEN`.
+
+- [x] Pin `to_compare_report` boundary behaviour: one moved function prints its `a` row with `-60` and ends with the 1-of-1 tally (#330).
 
 ## Main destination boundary coverage (#355, #358-#360)
 
