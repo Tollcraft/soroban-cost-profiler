@@ -4,7 +4,7 @@
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
 - [x] Pin formatter boundary behaviour: `json_node`, `to_raw_events`, `parse_folded`, and `to_differential_folded` (#323–#326).
-- [x] Pin `function_deltas` boundary behaviour: `"a 100"` to `"a 40"` is one delta for `a` with baseline 100, current 40, and delta -60 (#329).
+- [x] Pin `delta_scale` boundary behaviour: `delta_scale(10, 11)` Regression, `(10, 9)` Improvement, `(10, 10)` Neutral (#327).
 - [x] Pin `event_kind` boundary behaviour (#317), tested by `event_kind_spells_host_call_and_host_return`.
 - [x] Pin `host_frame`'s program-counter label and absent source location (#303, `host_frame_names_the_program_counter_without_source_location`).
 - [x] Pin `empty_frame`'s unsymbolized name and absent source location (#304, `empty_frame_is_unsymbolized_without_source_location`).
@@ -360,6 +360,8 @@ reads like a decision already made.
   known-malicious-only gate; the vendored `ed25519-dalek` patch and the three pre-existing advisories
   (RUSTSEC-2026-0387, RUSTSEC-2026-0620, RUSTSEC-2024-0436) are documented in `deny.toml` with revisit paths via #262.
   Checked with `cargo deny check` (advisories, bans, licenses, sources all ok) on the current lockfile.
+- [x] Pin `function_deltas` boundary behaviour: `"a 100"` to `"a 40"` is one delta for `a` with baseline 100, current 40, and delta -60 (#329).
+
 ## Aggregator boundary regression coverage (#307–#310)
 
 - [x] **#307:** Pin `charge_to` CPU saturation at `u64::MAX` with memory still added in `charge_to_saturates_cpu_at_u64_max_and_still_adds_memory`.
