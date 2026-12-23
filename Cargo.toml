@@ -22,8 +22,8 @@ keywords = ["soroban", "stellar", "profiler", "flamegraph", "wasm"]
 categories = ["development-tools::profiling", "command-line-utilities"]
 
 [dependencies]
-soroban-env-host = { version = "28.0.2", features = ["recording_mode"] }
-soroban-ledger-snapshot = "28.0.0"
+soroban-env-host = { version = "30.0.1", features = ["recording_mode"] }
+soroban-ledger-snapshot = "30.0.0"
 tracing = "0.1.44"
 # #214: every stage has logged through `tracing` since the tracer was written, and nothing ever
 # installed a subscriber, so those records were discarded — a profiler whose `info!` lines reach no

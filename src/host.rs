@@ -21,7 +21,7 @@
 //!
 //! # The boundary is 64 bits wide, everywhere
 //!
-//! Every parameter of every one of the 199 host functions fits in an `i64`, and every result is
+//! Every parameter of every one of the 202 host functions fits in an `i64`, and every result is
 //! either nothing or one more. That is not an assumption about the contracts the profiler sees; it
 //! is how the interface is defined — the `Env` trait in `soroban-env-common` is documented as
 //! "consists of functions that take or return only 64-bit values such as `Val` or `u64`", because
@@ -478,18 +478,18 @@ mod tests {
     }
 
     #[test]
-    fn the_host_interface_is_199_uniquely_named_functions() {
+    fn the_host_interface_is_202_uniquely_named_functions() {
         let table = host_table();
         // The count is the one the production host binds too, so a difference here means this
         // profiler and a network host disagree about what the interface is.
         assert_eq!(
             table.len(),
-            199,
+            202,
             "host table: {:#?}",
             table.iter().map(import_key).collect::<Vec<_>>()
         );
         // `Linker::func_new` refuses a second definition under one key, so duplicate names would
-        // fail the linker build; uniqueness is what lets all 199 registrations coexist.
+        // fail the linker build; uniqueness is what lets all 202 registrations coexist.
         let keys: BTreeSet<String> = table.iter().map(import_key).collect();
         assert_eq!(
             keys.len(),
@@ -516,19 +516,19 @@ mod tests {
         }
         assert_eq!(
             histogram,
-            BTreeMap::from([(0, 12), (1, 72), (2, 78), (3, 21), (4, 11), (5, 3), (8, 2)])
+            BTreeMap::from([(0, 12), (1, 72), (2, 78), (3, 21), (4, 14), (5, 3), (8, 2)])
         );
         // `Void` is the only result type that declares no output word, and both the signature and
         // the write read `HostRet::HAS_RESULT`, so the two cannot disagree about it. A new result
         // *kind* has to be added to the conversion list, which arrives as a compile error; a new
         // void-returning function lands here.
-        assert_eq!(void.len(), 27, "void-returning host functions: {void:?}");
+        assert_eq!(void.len(), 30, "void-returning host functions: {void:?}");
     }
 
     /// A minimal module that imports every host function by its table name and calls nothing.
     ///
     /// `wasmi` resolves every import at instantiation and reports the first it cannot find, so a
-    /// module asking for all 199 is the direct test that the linker answers all of them — a name
+    /// module asking for all 202 is the direct test that the linker answers all of them — a name
     /// the generator skipped would surface here as a missing import rather than as a contract that
     /// fails somewhere else, later.
     fn module_importing_every_host_function() -> Vec<u8> {

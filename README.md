@@ -379,7 +379,7 @@ cargo build --profile profiling --target wasm32-unknown-unknown
 >    heavily optimized loop can map to one line, which is correct but coarser than you expected.
 
 > [!IMPORTANT]
-> **A real `soroban-sdk` build runs.** `instantiate_module` links the Soroban host interface — all 199
+> **A real `soroban-sdk` build runs.** `instantiate_module` links the Soroban host interface — all 202
 > functions of `soroban-env-host`'s table, bound to the same `Host` the network runs (`src/host.rs`) — so a
 > contract that uses `Vec`, `Map` or `obj_from_u64` instantiates, executes, and leaves costed `host[…]`
 > frames in the profile. Chain state comes from `--state`, which builds the host from a ledger snapshot
@@ -472,7 +472,7 @@ does distinguish — wasm calls and host transitions.
 ### A real contract runs; chain state is what it cannot read
 
 The host interface is bound — `src/host.rs` generates one registration per entry of
-`soroban-env-host`'s table, 199 of them, and calls the real `Host` through it — so a `soroban-sdk` build
+`soroban-env-host`'s table, 202 of them, and calls the real `Host` through it — so a `soroban-sdk` build
 instantiates, executes, and is traced. Three ceilings remain, all of them the parts of a network run this
 tool does not stand up:
 
@@ -534,7 +534,7 @@ file belongs to. `notes.json` here is `{"todo":"x"}` and `ledger24.json` is this
 $ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state notes.json --output out.folded
 error: notes.json is not a Soroban ledger snapshot: missing field `protocol_version` at line 1 column 12. A snapshot is the JSON written by `soroban ledger json` or by `Env::to_ledger_snapshot_file`.
 $ soroban-cost-profiler --wasm reads_ledger.wasm --fn read_sequence --state ledger24.json --output out.folded
-error: ledger24.json declares protocol 24 and this profiler's host implements 28. Cost tables differ between protocols, so a snapshot from another protocol is refused rather than silently re-stamped; set `protocol_version` to 28 only when the ledger really is that protocol.
+error: ledger24.json declares protocol 24 and this profiler's host implements 30. Cost tables differ between protocols, so a snapshot from another protocol is refused rather than silently re-stamped; set `protocol_version` to 30 only when the ledger really is that protocol.
 $ echo $?
 1
 $ ls out.folded

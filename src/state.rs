@@ -187,7 +187,7 @@ mod tests {
     use std::io::Write;
     use std::path::Path;
 
-    /// The committed fixture: a protocol-28 ledger with two entries.
+    /// The committed fixture: a protocol-30 ledger with two entries.
     const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/state/ledger.json");
 
     /// Write a one-off state file inside a temp dir.
@@ -202,7 +202,7 @@ mod tests {
     fn snapshot_for_protocol(dir: &Path, protocol: u32) -> PathBuf {
         let text = std::fs::read_to_string(FIXTURE).unwrap();
         let text = text.replace(
-            "\"protocol_version\": 28,",
+            "\"protocol_version\": 30,",
             &format!("\"protocol_version\": {protocol},"),
         );
         state_file(dir, "rewritten.json", &text)
@@ -260,7 +260,7 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(error.contains("protocol 24"), "{error}");
-        assert!(error.contains("implements 28"), "{error}");
+        assert!(error.contains("implements 30"), "{error}");
         assert!(error.contains(path.to_str().unwrap()), "{error}");
     }
 
