@@ -556,6 +556,14 @@ impl OutputFormatter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_kind_spells_host_call_and_host_return() {
+        // Pins `event_kind`: snake_case, not the Debug spelling.
+        assert_eq!(event_kind(&EventType::HostCall), "host_call");
+        assert_eq!(event_kind(&EventType::HostReturn), "host_return");
+    }
+
     use crate::models::{CallStackNode, SourceFrame};
 
     /// Build a leaf node carrying the given exclusive cost.
@@ -602,6 +610,12 @@ mod tests {
         let output = OutputFormatter::to_collapsed_stack(&leaf("main", 42), &Metric::Cpu);
 
         assert_eq!(lines(&output), vec!["main 42"]);
+    }
+
+    #[test]
+    fn to_collapsed_stack_leaf_reports_exact_line() {
+        let output = OutputFormatter::to_collapsed_stack(&leaf("main", 42), &Metric::Cpu);
+        assert_eq!(output, "main 42\n");
     }
 
     #[test]
@@ -800,6 +814,27 @@ mod tests {
     }
 
     #[test]
+    fn metric_name_spells_cpu_memory_and_hostcalls() {
+        // Pins `metric_name`: cpu, memory and hostcalls, in that order.
+        assert_eq!(metric_name(&Metric::Cpu), "cpu");
+        assert_eq!(metric_name(&Metric::Memory), "memory");
+        assert_eq!(metric_name(&Metric::Hostcalls), "hostcalls");
+    }
+
+    #[test]
+    fn traverse_costs_skips_zero_cost_root_and_collects_child() {
+        let tree = node("root", 0, vec![leaf("child_name", 5)]);
+        let mut costs = std::collections::BTreeMap::new();
+
+        OutputFormatter::traverse_costs(&tree, &Metric::Cpu, &mut costs);
+
+        assert_eq!(
+            costs,
+            std::collections::BTreeMap::from([("child_name".to_string(), 5u64)])
+        );
+    }
+
+    #[test]
     fn the_summary_is_a_readable_ranked_list() {
         let tree = node(
             "main",
@@ -845,6 +880,22 @@ mod tests {
     }
 
     #[test]
+    fn to_top_summary_empty_cpu_reports_no_cost() {
+        let summary = OutputFormatter::to_top_summary(&[], &Metric::Cpu, false);
+        assert_eq!(summary, "no function recorded any exclusive cost (cpu)");
+    }
+
+    #[test]
+    fn function_delta_is_negative_when_cost_decreases() {
+        let change = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 40,
+        };
+        assert_eq!(change.delta(), -60_i128);
+    }
+
+    #[test]
     fn delta_scale_classifies_by_sign_of_the_difference() {
         assert_eq!(OutputFormatter::delta_scale(10, 11), DeltaScale::Regression);
         assert_eq!(OutputFormatter::delta_scale(10, 9), DeltaScale::Improvement);
@@ -855,6 +906,15 @@ mod tests {
         assert_eq!(OutputFormatter::delta_scale(0, 5), DeltaScale::Regression);
         assert_eq!(OutputFormatter::delta_scale(5, 0), DeltaScale::Improvement);
         assert_eq!(OutputFormatter::delta_scale(0, 0), DeltaScale::Neutral);
+    }
+
+    #[test]
+    fn delta_scale_ten_to_eleven_regression_nine_improvement_ten_neutral() {
+        // Pins `delta_scale(10, 11)`, `(10, 9)` and `(10, 10)` to their concrete scales:
+        // more cost in the current run is a regression, less is an improvement, equal is neutral.
+        assert_eq!(OutputFormatter::delta_scale(10, 11), DeltaScale::Regression);
+        assert_eq!(OutputFormatter::delta_scale(10, 9), DeltaScale::Improvement);
+        assert_eq!(OutputFormatter::delta_scale(10, 10), DeltaScale::Neutral);
     }
 
     #[test]
@@ -887,6 +947,18 @@ mod tests {
     /// #190's comparison is only as honest as its pooling rule, so it is pinned on the file format
     /// rather than on a tree: the last frame of a stack is the function that was running, and every
     /// stack that ends in the same name adds to the same row.
+    #[test]
+    fn exclusive_by_function_pools_stacks_ending_in_b() {
+        // Pins `exclusive_by_function({"a;b": 3, "c;b": 4})`: both stacks end in `b`,
+        // so the pooled exclusive total is `{"b": 7}`.
+        let stacks = BTreeMap::from([("a;b".to_string(), 3), ("c;b".to_string(), 4)]);
+
+        let pooled = OutputFormatter::exclusive_by_function(&stacks);
+        let expected = BTreeMap::from([("b".to_string(), 7)]);
+
+        assert_eq!(pooled, expected);
+    }
+
     #[test]
     fn function_deltas_pool_each_stack_onto_the_function_that_ran() {
         let baseline = "caller_of_heavy 900\ncaller_of_heavy;memory_heavy_loop 100\n";
@@ -960,6 +1032,21 @@ mod tests {
             error.starts_with("current:"),
             "two files were read and the message must say which one: {error}"
         );
+    }
+
+    #[test]
+    fn function_deltas_pins_a_100_to_40_change_as_one_minus_60_delta() {
+        // Pins `function_deltas("a 100\n", "a 40\n")`: one delta for `a` carrying
+        // baseline 100, current 40, and delta -60.
+        let deltas = OutputFormatter::function_deltas("a 100\n", "a 40\n").unwrap();
+        let expected = vec![FunctionDelta {
+            name: "a".to_string(),
+            baseline: 100,
+            current: 40,
+        }];
+
+        assert_eq!(deltas, expected);
+        assert_eq!(deltas[0].delta(), -60);
     }
 
     #[test]
@@ -1037,6 +1124,35 @@ mod tests {
     }
 
     #[test]
+    fn to_compare_report_pins_one_changed_function_row_and_tally() {
+        // Pins `to_compare_report(&[FunctionDelta { name: "a", baseline: 100, current: 40 }], false)`:
+        // the `a` row carries both counts and `-60`, and the report ends with the 1-of-1 tally.
+        let deltas = [FunctionDelta {
+            name: "a".to_string(),
+            baseline: 100,
+            current: 40,
+        }];
+
+        let report = OutputFormatter::to_compare_report(&deltas, false);
+        let row = report
+            .lines()
+            .nth(1)
+            .expect("the `a` row follows the header");
+
+        assert!(row.starts_with(" a"), "{row:?}");
+        assert!(
+            row.contains("100") && row.contains("40"),
+            "the row carries both counts: {row:?}"
+        );
+        assert!(row.contains("-60"), "{row:?}");
+        assert!(report.contains("-60"), "{report:?}");
+        assert!(
+            report.ends_with("1 of 1 functions changed cost, 0 unchanged"),
+            "{report:?}"
+        );
+    }
+
+    #[test]
     fn the_compare_report_colours_moves_only_when_asked() {
         let deltas = OutputFormatter::function_deltas("a 100\nb 100\n", "a 40\nb 160\n").unwrap();
         let plain = OutputFormatter::to_compare_report(&deltas, false);
@@ -1104,6 +1220,20 @@ mod tests {
                 "the metric has to be readable from the artifact"
             );
         }
+    }
+
+    #[test]
+    fn to_json_tree_memory_leaf_records_metric_and_exclusive_memory() {
+        let mut root = leaf("main", 42);
+        root.exclusive_cpu = 0;
+        root.inclusive_cpu = 0;
+        root.exclusive_mem = 42;
+        root.inclusive_mem = 42;
+        let document: serde_json::Value =
+            serde_json::from_str(&OutputFormatter::to_json_tree(&root, &Metric::Memory))
+                .expect("to_json_tree should emit JSON");
+        assert_eq!(document["metric"], "memory");
+        assert_eq!(document["root"]["exclusive"]["memory"], 42);
     }
 
     #[test]
@@ -1280,10 +1410,37 @@ mod tests {
     }
 
     #[test]
+    fn top_functions_ranks_b_with_100_over_a_with_50() {
+        // Pins `top_functions(&tree, &Metric::Cpu, 2)` on a root with children a=50 and b=100.
+        let tree = node("root", 0, vec![leaf("a", 50), leaf("b", 100)]);
+        let top = OutputFormatter::top_functions(&tree, &Metric::Cpu, 2);
+
+        assert_eq!(top, vec![("b".to_string(), 100), ("a".to_string(), 50)]);
+    }
+
+    #[test]
     fn to_differential_folded_pieces_one_sided_stacks_with_zero() {
         // Pins `to_differential_folded("a 1\n", "a 3\nb 2\n")`.
         let output = OutputFormatter::to_differential_folded("a 1\n", "a 3\nb 2\n").unwrap();
 
         assert_eq!(output, "a 1 3\nb 0 2\n");
+    }
+
+    #[test]
+    fn function_delta_scale_reads_improvement_and_neutral() {
+        // Pins `FunctionDelta::scale`: 100 -> 40 is an improvement, current 100 is neutral.
+        let improved = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 40,
+        };
+        let unchanged = FunctionDelta {
+            name: "a".into(),
+            baseline: 100,
+            current: 100,
+        };
+
+        assert_eq!(improved.scale(), DeltaScale::Improvement);
+        assert_eq!(unchanged.scale(), DeltaScale::Neutral);
     }
 }
