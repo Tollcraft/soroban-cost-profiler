@@ -840,7 +840,9 @@ mod tests {
     #[test]
     fn code_map_parse_pins_empty_body_and_empty_payload() {
         let map = CodeMap::parse(&[0x01, 0x00], 0).expect("one zero-sized body is valid");
-        assert_eq!(map.bodies(), &[2..2]);
+        let bodies = map.bodies();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(bodies[0], 2..2);
         assert_eq!(CodeMap::parse(&[], 0), None);
     }
 
