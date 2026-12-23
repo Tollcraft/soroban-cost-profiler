@@ -383,3 +383,4 @@ reads like a decision already made.
 - [x] **#358:** Pin `Destination::describe` for stdout and a file in `describe_names_stdout_and_the_file_path`.
 - [x] **#359:** Pin `Destination::located` for stdout and a file in `located_says_on_stdout_or_in_the_file`.
 - [x] **#360:** Pin `Destination::write` refusing an existing file as `Failure::Input`, leaving it untouched, in `write_refuses_an_existing_file_as_an_input_failure`.
+- [x] Pin `exclusive_by_function` boundary behaviour: stacks `"a;b"` and `"c;b"` pool under `"b"` as 7 (#328).
