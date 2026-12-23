@@ -1035,6 +1035,21 @@ mod tests {
     }
 
     #[test]
+    fn function_deltas_pins_a_100_to_40_change_as_one_minus_60_delta() {
+        // Pins `function_deltas("a 100\n", "a 40\n")`: one delta for `a` carrying
+        // baseline 100, current 40, and delta -60.
+        let deltas = OutputFormatter::function_deltas("a 100\n", "a 40\n").unwrap();
+        let expected = vec![FunctionDelta {
+            name: "a".to_string(),
+            baseline: 100,
+            current: 40,
+        }];
+
+        assert_eq!(deltas, expected);
+        assert_eq!(deltas[0].delta(), -60);
+    }
+
+    #[test]
     fn the_compare_report_shows_both_counts_and_the_move() {
         let deltas = OutputFormatter::function_deltas("a 100\nb 100\n", "a 40\nb 160\n").unwrap();
         let report = OutputFormatter::to_compare_report(&deltas, false);
