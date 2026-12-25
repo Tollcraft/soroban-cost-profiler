@@ -11,7 +11,7 @@
 //! the same `cargo test` run, so there is no stale-executable window and no build step to add to the
 //! test job. It is also why the fixture here is the committed `fixtures/dwarf_probe` binary rather
 //! than the 622 KB `dummy_contract.wasm` that `fixtures/build.sh` produces: CI builds that artifact
-//! in `build-fixture`, downloads it into `target/wasm32-unknown-unknown/release/`, and runs the
+//! in `build-fixture`, downloads it into `target/wasm32v1-none/release/`, and runs the
 //! `#[ignore]`d case at the bottom with `--ignored` after `fixtures/build.sh`. Locally, the case
 //! runs after `fixtures/build.sh` has produced the file.
 
@@ -34,7 +34,7 @@ const NO_DEBUG_FIXTURE: &str = concat!(
 /// Where `fixtures/build.sh` leaves the real Soroban build, as in `tests/source_map_fixture.rs`.
 const REAL_BUILD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/target/wasm32-unknown-unknown/release/dummy_contract.wasm"
+    "/target/wasm32v1-none/release/dummy_contract.wasm"
 );
 
 /// `(module (import "env" "missing" (func)) (func (export "boom") unreachable))`.

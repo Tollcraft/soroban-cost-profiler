@@ -2,4 +2,4 @@
 set -e
 
 cd "$(dirname "$0")/dummy-contract"
-cargo build --target wasm32-unknown-unknown --release
+stellar contract build --locked --optimize=false --manifest-path Cargo.toml

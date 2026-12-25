@@ -32,7 +32,7 @@ const CONTRACT_SOURCE: &str = include_str!("../fixtures/dummy-contract/src/lib.r
 /// Where `fixtures/build.sh` leaves the 622 KB contract build.
 const REAL_BUILD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/target/wasm32-unknown-unknown/release/dummy_contract.wasm"
+    "/target/wasm32v1-none/release/dummy_contract.wasm"
 );
 
 /// The end of every path in the committed fixture's own line tables.

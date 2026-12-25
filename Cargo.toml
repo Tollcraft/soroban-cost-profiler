@@ -59,6 +59,10 @@ serde_json = "1.0.151"
 
 [profile.release]
 opt-level = "z"
+# Soroban contracts must trap on integer overflow. `stellar contract build`
+# (required by soroban-sdk 29's build script) refuses a release profile without
+# it.
+overflow-checks = true
 
 # Phase 3 prerequisite, found while documenting `src/source_map.rs`: release builds strip debug
 # info, so `dummy_contract.wasm` shipped no `.debug_*` section at all and no test could assert a
